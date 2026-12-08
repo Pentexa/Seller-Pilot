@@ -29,8 +29,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let app = build_router(AppState::new(pool)?);
 
-    // Geliştirme için localhost; konteynerde 0.0.0.0 gerekir (yapılandırma sonra).
-    let address = SocketAddr::from(([127, 0, 0, 1], 8080));
+    // Geliştirmede localhost; konteynerde SELLERPILOT_BIND=0.0.0.0:8080 verilir.
+    let bind = std::env::var("SELLERPILOT_BIND").unwrap_or_else(|_| "127.0.0.1:8080".to_owned());
+    let address: SocketAddr = bind.parse()?;
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "SellerPilot API başladı");
 

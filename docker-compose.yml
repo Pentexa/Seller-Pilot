@@ -1,3 +1,6 @@
+# Tam yığın: postgres + migrasyon + API + panel
+# Worker (pazaryeri kimlik bilgileri gerekir): docker compose --profile worker up
+
 services:
   postgres:
     image: postgres:17
@@ -14,6 +17,55 @@ services:
       retries: 10
     volumes:
       - pgdata:/var/lib/postgresql/data
+
+  migrate:
+    build: .
+    command: ["sellerpilot-migrate"]
+    environment:
+      DATABASE_URL: postgres://sellerpilot:sellerpilot@postgres:5432/sellerpilot
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: .
+    command: ["sellerpilot-api"]
+    environment:
+      DATABASE_URL: postgres://sellerpilot:sellerpilot@postgres:5432/sellerpilot
+      SELLERPILOT_BIND: 0.0.0.0:8080
+      RUST_LOG: info
+    ports:
+      - "8080:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    build: .
+    command: ["sellerpilot-worker"]
+    profiles: ["worker"]
+    environment:
+      DATABASE_URL: postgres://sellerpilot:sellerpilot@postgres:5432/sellerpilot
+      TENANT_ID: ${TENANT_ID:-}
+      TRENDYOL_BASE_URL: ${TRENDYOL_BASE_URL:-https://apigw.trendyol.com}
+      TRENDYOL_API_KEY: ${TRENDYOL_API_KEY:-}
+      TRENDYOL_API_SECRET: ${TRENDYOL_API_SECRET:-}
+      TRENDYOL_SELLER_ID: ${TRENDYOL_SELLER_ID:-0}
+      RUST_LOG: info
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        SELLERPILOT_API_URL: http://api:8080
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
 
 volumes:
   pgdata:
