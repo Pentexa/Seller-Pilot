@@ -1885,6 +1885,7 @@ dependencies = [
  "rust_decimal",
  "sellerpilot-domain",
  "serde_json",
+ "sha2",
  "sqlx",
  "time",
  "tokio",

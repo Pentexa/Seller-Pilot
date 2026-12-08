@@ -4,12 +4,14 @@
 //! (`AGENTS.md` madde 5).
 
 pub mod ai_usage;
+pub mod api_keys;
 pub mod listings;
 pub mod orders;
 pub mod outbox;
 pub mod proposals;
 
 pub use ai_usage::{AiUsageRecord, AiUsageRepo};
+pub use api_keys::{ApiKeyRepo, CreatedApiKey};
 pub use listings::ListingRepo;
 pub use orders::OrderRepo;
 pub use outbox::{OutboxItem, OutboxRepo};
