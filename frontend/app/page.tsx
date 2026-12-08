@@ -140,6 +140,37 @@ export default function Home() {
     }
   }
 
+  async function editCost(listing: Listing) {
+    const input = window.prompt(
+      `${listing.barcode} için birim maliyet (${listing.price.currency}); boş bırakırsan temizlenir`,
+      listing.cost?.amount ?? "",
+    );
+    if (input === null) {
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      await api<Listing>(`/api/listings/${listing.id}`, {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          "x-tenant-id": tenantId,
+        },
+        body: JSON.stringify({
+          amount: input.trim() === "" ? null : input.trim(),
+          currency: listing.price.currency,
+        }),
+      });
+      setNotice("Maliyet güncellendi.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -321,6 +352,7 @@ export default function Home() {
                 <th>Fiyat</th>
                 <th>Maliyet</th>
                 <th>Stok</th>
+                <th>İşlem</th>
               </tr>
             </thead>
             <tbody>
@@ -337,6 +369,23 @@ export default function Home() {
                       : "–"}
                   </td>
                   <td>{listing.quantity}</td>
+                  <td>
+                    <button
+                      className="ghost"
+                      onClick={() => {
+                        setListingId(listing.id);
+                        setAmount(listing.price.amount);
+                      }}
+                    >
+                      Forma taşı
+                    </button>{" "}
+                    <button
+                      className="ghost"
+                      onClick={() => void editCost(listing)}
+                    >
+                      Maliyet
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>

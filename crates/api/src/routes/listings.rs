@@ -1,8 +1,11 @@
 //! İlan uçları.
 
+use std::str::FromStr;
+
 use axum::Json;
-use axum::extract::{Query, State};
-use sellerpilot_domain::Listing;
+use axum::extract::{Path, Query, State};
+use rust_decimal::Decimal;
+use sellerpilot_domain::{Currency, DomainError, Listing, ListingId, Money};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -25,6 +28,43 @@ pub async fn list_listings(
     let limit = params.limit.unwrap_or(50).clamp(1, 200);
     let listings = state.listings.list(&tenant, limit).await?;
     Ok(Json(listings.into_iter().map(ListingDto::from).collect()))
+}
+
+/// `PATCH /api/listings/{id}` gövdesi.
+#[derive(Debug, Deserialize)]
+pub struct UpdateCostRequest {
+    /// `null` maliyeti temizler.
+    amount: Option<String>,
+    /// Verilmezse TRY.
+    currency: Option<String>,
+}
+
+/// `PATCH /api/listings/{id}` - ilanın birim maliyetini günceller.
+pub async fn update_listing_cost(
+    State(state): State<AppState>,
+    TenantHeader(tenant): TenantHeader,
+    Path(id): Path<Uuid>,
+    Json(request): Json<UpdateCostRequest>,
+) -> Result<Json<ListingDto>, ApiError> {
+    let cost = match request.amount {
+        None => None,
+        Some(raw) => {
+            let amount =
+                Decimal::from_str(&raw).map_err(|_| DomainError::InvalidAmount(raw.clone()))?;
+            let currency = match request.currency.as_deref() {
+                None => Currency::Try,
+                Some(code) => Currency::from_code(code)
+                    .ok_or(DomainError::InvariantViolated("bilinmeyen para birimi"))?,
+            };
+            Some(Money::new(amount, currency)?)
+        }
+    };
+
+    let listing = state
+        .listings
+        .set_cost(&tenant, ListingId::from_uuid(id), cost)
+        .await?;
+    Ok(Json(ListingDto::from(listing)))
 }
 
 /// İlanın API temsili.

@@ -91,3 +91,49 @@ async fn list_listings_is_tenant_scoped(pool: PgPool) {
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json.as_array().unwrap().len(), 0);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn update_cost_sets_and_clears(pool: PgPool) {
+    let tenant = TenantId::generate();
+    let listings = ListingRepo::new(pool.clone());
+    let target = listing(tenant, "SKU-1", None);
+    listings.upsert(&tenant, &target).await.unwrap();
+
+    let app = build_router(AppState::new(pool).unwrap());
+
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri(format!("/api/listings/{}", target.id.as_uuid()))
+                .header("content-type", "application/json")
+                .header("x-tenant-id", tenant.as_uuid().to_string())
+                .body(Body::from(r#"{"amount":"60.00","currency":"TRY"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["cost"]["amount"], "60");
+
+    // `null` maliyeti temizler:
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri(format!("/api/listings/{}", target.id.as_uuid()))
+                .header("content-type", "application/json")
+                .header("x-tenant-id", tenant.as_uuid().to_string())
+                .body(Body::from(r#"{"amount":null}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(json["cost"].is_null());
+}

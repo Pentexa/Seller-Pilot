@@ -5,7 +5,7 @@
 use std::str::FromStr;
 
 use rust_decimal::Decimal;
-use sellerpilot_domain::{Currency, Listing, ListingId, Marketplace, Money, TenantId};
+use sellerpilot_domain::{Currency, DomainError, Listing, ListingId, Marketplace, Money, TenantId};
 use sellerpilot_store::ListingRepo;
 use sqlx::PgPool;
 
@@ -143,4 +143,35 @@ async fn list_is_tenant_scoped(pool: PgPool) {
 
     assert_eq!(repo.list(&tenant_a, 100).await.unwrap().len(), 2);
     assert!(repo.list(&tenant_b, 100).await.unwrap().is_empty());
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn set_cost_updates_and_clears(pool: PgPool) {
+    let repo = ListingRepo::new(pool);
+    let tenant = TenantId::generate();
+    let listing = listing(tenant, "SKU-1");
+    repo.upsert(&tenant, &listing).await.unwrap();
+
+    let updated = repo
+        .set_cost(&tenant, listing.id, Some(money("60.00")))
+        .await
+        .unwrap();
+    assert_eq!(updated.cost, Some(money("60.00")));
+
+    let cleared = repo.set_cost(&tenant, listing.id, None).await.unwrap();
+    assert_eq!(cleared.cost, None);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn set_cost_is_tenant_scoped(pool: PgPool) {
+    let repo = ListingRepo::new(pool);
+    let tenant_a = TenantId::generate();
+    let tenant_b = TenantId::generate();
+    let listing = listing(tenant_a, "SKU-1");
+    repo.upsert(&tenant_a, &listing).await.unwrap();
+
+    let result = repo
+        .set_cost(&tenant_b, listing.id, Some(money("10.00")))
+        .await;
+    assert!(matches!(result, Err(DomainError::NotFound(_))));
 }

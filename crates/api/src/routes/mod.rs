@@ -8,7 +8,7 @@ pub mod orders;
 pub mod proposals;
 
 use axum::Router;
-use axum::routing::{get, post};
+use axum::routing::{get, patch, post};
 
 use crate::AppState;
 
@@ -19,6 +19,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/readyz", get(health::readyz))
         .route("/api/orders", get(orders::list_orders))
         .route("/api/listings", get(listings::list_listings))
+        .route("/api/listings/{id}", patch(listings::update_listing_cost))
         .route(
             "/api/proposals",
             get(proposals::list_proposals).post(proposals::create_proposal),

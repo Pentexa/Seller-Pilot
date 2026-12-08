@@ -150,6 +150,58 @@ impl ListingRepo {
 
         rows.into_iter().map(row_to_listing).collect()
     }
+
+    /// İlanın maliyetini günceller.
+    ///
+    /// Maliyetin para birimi ilanınkiyle aynı olmalıdır; ilan yoksa `NotFound`.
+    pub async fn set_cost(
+        &self,
+        tenant: &TenantId,
+        id: ListingId,
+        cost: Option<Money>,
+    ) -> Result<Listing, DomainError> {
+        let mut tx = self.pool.begin().await.map_err(map_sqlx_error)?;
+
+        let currency = sqlx::query_scalar!(
+            "SELECT currency FROM listings WHERE tenant_id = $1 AND id = $2",
+            tenant.as_uuid(),
+            id.as_uuid(),
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?
+        .ok_or(DomainError::NotFound("ilan"))?;
+
+        if let Some(cost) = cost
+            && cost.currency().code() != currency
+        {
+            let expected = Currency::from_code(&currency)
+                .ok_or(DomainError::InvariantViolated("bilinmeyen para birimi"))?;
+            return Err(DomainError::CurrencyMismatch {
+                expected,
+                actual: cost.currency(),
+            });
+        }
+
+        let row = sqlx::query_as!(
+            ListingRow,
+            r#"
+            UPDATE listings
+            SET cost = $3, updated_at = now()
+            WHERE tenant_id = $1 AND id = $2
+            RETURNING id, tenant_id, marketplace, barcode, title, price, currency, quantity, cost
+            "#,
+            tenant.as_uuid(),
+            id.as_uuid(),
+            cost.map(|money| money.amount()),
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?;
+
+        tx.commit().await.map_err(map_sqlx_error)?;
+        row_to_listing(row)
+    }
 }
 
 struct ListingRow {
