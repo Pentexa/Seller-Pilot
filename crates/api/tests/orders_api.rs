@@ -1,4 +1,4 @@
-//! API entegrasyon testleri: gerçek Postgres + router üzerinden HTTP.
+//! Sipariş API'si entegrasyon testleri: gerçek Postgres + router üzerinden HTTP.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
@@ -13,7 +13,7 @@ use sellerpilot_api::{AppState, build_router};
 use sellerpilot_domain::{
     Currency, Marketplace, Money, Order, OrderId, OrderLine, OrderStatus, TenantId,
 };
-use sellerpilot_store::OrderRepo;
+use sellerpilot_store::{ApiKeyRepo, OrderRepo};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use tower::ServiceExt;
@@ -42,10 +42,18 @@ fn order(tenant: TenantId, external_id: &str) -> Order {
     }
 }
 
-fn get_orders(tenant: TenantId) -> Request<Body> {
+async fn api_key(pool: &PgPool, tenant: TenantId) -> String {
+    ApiKeyRepo::new(pool.clone())
+        .create(&tenant, "test")
+        .await
+        .unwrap()
+        .plaintext
+}
+
+fn get_orders(key: &str) -> Request<Body> {
     Request::builder()
         .uri("/api/orders")
-        .header("x-tenant-id", tenant.as_uuid().to_string())
+        .header("authorization", format!("Bearer {key}"))
         .body(Body::empty())
         .unwrap()
 }
@@ -82,25 +90,24 @@ async fn health_endpoints(pool: PgPool) {
 async fn list_orders_is_tenant_scoped(pool: PgPool) {
     let tenant_a = TenantId::generate();
     let tenant_b = TenantId::generate();
-    let repo = OrderRepo::new(pool.clone());
-    repo.upsert(&tenant_a, &order(tenant_a, "5109320855"))
+    OrderRepo::new(pool.clone())
+        .upsert(&tenant_a, &order(tenant_a, "5109320855"))
         .await
         .unwrap();
+    let key_a = api_key(&pool, tenant_a).await;
+    let key_b = api_key(&pool, tenant_b).await;
 
     let app = build_router(AppState::new(pool).unwrap());
 
-    // A tenant'ı kendi siparişini görür:
-    let response = app.clone().oneshot(get_orders(tenant_a)).await.unwrap();
+    let response = app.clone().oneshot(get_orders(&key_a)).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let body = response.into_body().collect().await.unwrap().to_bytes();
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json.as_array().unwrap().len(), 1);
     assert_eq!(json[0]["external_id"], "5109320855");
-    // Para string olarak döner, float olarak değil:
     assert_eq!(json[0]["gross_total"]["amount"], "195.99");
 
-    // B tenant'ı boş liste görür:
-    let response = app.oneshot(get_orders(tenant_b)).await.unwrap();
+    let response = app.oneshot(get_orders(&key_b)).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let body = response.into_body().collect().await.unwrap().to_bytes();
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
@@ -108,7 +115,7 @@ async fn list_orders_is_tenant_scoped(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn list_orders_requires_valid_tenant_header(pool: PgPool) {
+async fn list_orders_requires_valid_api_key(pool: PgPool) {
     let app = build_router(AppState::new(pool).unwrap());
 
     // Başlık yok → 401
@@ -124,16 +131,7 @@ async fn list_orders_requires_valid_tenant_header(pool: PgPool) {
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 
-    // Bozuk UUID → 400
-    let response = app
-        .oneshot(
-            Request::builder()
-                .uri("/api/orders")
-                .header("x-tenant-id", "not-a-uuid")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    // Geçersiz anahtar → 401
+    let response = app.oneshot(get_orders("sp_gecersiz")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }

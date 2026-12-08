@@ -1,32 +1,42 @@
-//! İstek çıkarıcıları: tenant ve kullanıcı kimliği.
+//! İstek çıkarıcıları: kimlik doğrulama.
 //!
-//! Geçici: gerçek kimlik doğrulaması gelene kadar başlıklardan okunur.
+//! `Authorization: Bearer <api-key>` başlığı tenant'a çözülür (anahtarın
+//! yalnızca SHA-256 özeti saklanır). Kullanıcı kimliği şimdilik `X-User-Id`
+//! başlığından okunur; oturum tabanlı kimlik doğrulama sonra gelecek.
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use sellerpilot_domain::{TenantId, UserId};
 use uuid::Uuid;
 
-use crate::ApiError;
+use crate::{ApiError, AppState};
 
-/// `X-Tenant-Id: <uuid>` başlığı.
-pub struct TenantHeader(pub TenantId);
+/// Kimliği doğrulanmış tenant (API anahtarından çözülür).
+pub struct AuthTenant(pub TenantId);
 
-impl<S> FromRequestParts<S> for TenantHeader
-where
-    S: Send + Sync,
-{
+impl FromRequestParts<AppState> for AuthTenant {
     type Rejection = ApiError;
 
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        let raw = parts
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let header = parts
             .headers
-            .get("x-tenant-id")
-            .ok_or(ApiError::MissingTenant)?
+            .get("authorization")
+            .ok_or(ApiError::MissingApiKey)?
             .to_str()
-            .map_err(|_| ApiError::InvalidTenant)?;
-        let uuid = Uuid::parse_str(raw).map_err(|_| ApiError::InvalidTenant)?;
-        Ok(Self(TenantId::from_uuid(uuid)))
+            .map_err(|_| ApiError::InvalidApiKey)?;
+        let token = header
+            .strip_prefix("Bearer ")
+            .ok_or(ApiError::InvalidApiKey)?;
+
+        let tenant = state
+            .api_keys
+            .tenant_for_key(token.trim())
+            .await?
+            .ok_or(ApiError::InvalidApiKey)?;
+        Ok(Self(tenant))
     }
 }
 

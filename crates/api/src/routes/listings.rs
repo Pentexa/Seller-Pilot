@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::dto::MoneyDto;
-use super::extractors::TenantHeader;
+use super::extractors::AuthTenant;
 use crate::{ApiError, AppState};
 
 /// Listeleme parametreleri.
@@ -22,7 +22,7 @@ pub struct ListListingsParams {
 /// `GET /api/listings` - tenant'ın ilanlarını listeler.
 pub async fn list_listings(
     State(state): State<AppState>,
-    TenantHeader(tenant): TenantHeader,
+    AuthTenant(tenant): AuthTenant,
     Query(params): Query<ListListingsParams>,
 ) -> Result<Json<Vec<ListingDto>>, ApiError> {
     let limit = params.limit.unwrap_or(50).clamp(1, 200);
@@ -42,7 +42,7 @@ pub struct UpdateCostRequest {
 /// `PATCH /api/listings/{id}` - ilanın birim maliyetini günceller.
 pub async fn update_listing_cost(
     State(state): State<AppState>,
-    TenantHeader(tenant): TenantHeader,
+    AuthTenant(tenant): AuthTenant,
     Path(id): Path<Uuid>,
     Json(request): Json<UpdateCostRequest>,
 ) -> Result<Json<ListingDto>, ApiError> {

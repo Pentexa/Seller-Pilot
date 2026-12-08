@@ -10,7 +10,7 @@ use http_body_util::BodyExt;
 use rust_decimal::Decimal;
 use sellerpilot_api::{AppState, build_router};
 use sellerpilot_domain::{Currency, Listing, ListingId, Marketplace, Money, TenantId};
-use sellerpilot_store::ListingRepo;
+use sellerpilot_store::{ApiKeyRepo, ListingRepo};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
@@ -31,6 +31,32 @@ fn listing(tenant: TenantId, barcode: &str, cost: Option<&str>) -> Listing {
     }
 }
 
+async fn api_key(pool: &PgPool, tenant: TenantId) -> String {
+    ApiKeyRepo::new(pool.clone())
+        .create(&tenant, "test")
+        .await
+        .unwrap()
+        .plaintext
+}
+
+fn list_request(key: &str) -> Request<Body> {
+    Request::builder()
+        .uri("/api/listings")
+        .header("authorization", format!("Bearer {key}"))
+        .body(Body::empty())
+        .unwrap()
+}
+
+fn patch_cost_request(key: &str, id: ListingId, body: &str) -> Request<Body> {
+    Request::builder()
+        .method("PATCH")
+        .uri(format!("/api/listings/{}", id.as_uuid()))
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {key}"))
+        .body(Body::from(body.to_owned()))
+        .unwrap()
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn list_listings_is_tenant_scoped(pool: PgPool) {
     let tenant_a = TenantId::generate();
@@ -44,20 +70,12 @@ async fn list_listings_is_tenant_scoped(pool: PgPool) {
         .upsert(&tenant_a, &listing(tenant_a, "SKU-2", None))
         .await
         .unwrap();
+    let key_a = api_key(&pool, tenant_a).await;
+    let key_b = api_key(&pool, tenant_b).await;
 
     let app = build_router(AppState::new(pool).unwrap());
 
-    let response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .uri("/api/listings")
-                .header("x-tenant-id", tenant_a.as_uuid().to_string())
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    let response = app.clone().oneshot(list_request(&key_a)).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let body = response.into_body().collect().await.unwrap().to_bytes();
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
@@ -77,16 +95,7 @@ async fn list_listings_is_tenant_scoped(pool: PgPool) {
     assert!(without_cost["cost"].is_null());
 
     // Başka tenant boş liste görür:
-    let response = app
-        .oneshot(
-            Request::builder()
-                .uri("/api/listings")
-                .header("x-tenant-id", tenant_b.as_uuid().to_string())
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    let response = app.oneshot(list_request(&key_b)).await.unwrap();
     let body = response.into_body().collect().await.unwrap().to_bytes();
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json.as_array().unwrap().len(), 0);
@@ -98,20 +107,17 @@ async fn update_cost_sets_and_clears(pool: PgPool) {
     let listings = ListingRepo::new(pool.clone());
     let target = listing(tenant, "SKU-1", None);
     listings.upsert(&tenant, &target).await.unwrap();
+    let key = api_key(&pool, tenant).await;
 
     let app = build_router(AppState::new(pool).unwrap());
 
     let response = app
         .clone()
-        .oneshot(
-            Request::builder()
-                .method("PATCH")
-                .uri(format!("/api/listings/{}", target.id.as_uuid()))
-                .header("content-type", "application/json")
-                .header("x-tenant-id", tenant.as_uuid().to_string())
-                .body(Body::from(r#"{"amount":"60.00","currency":"TRY"}"#))
-                .unwrap(),
-        )
+        .oneshot(patch_cost_request(
+            &key,
+            target.id,
+            r#"{"amount":"60.00","currency":"TRY"}"#,
+        ))
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
@@ -121,15 +127,7 @@ async fn update_cost_sets_and_clears(pool: PgPool) {
 
     // `null` maliyeti temizler:
     let response = app
-        .oneshot(
-            Request::builder()
-                .method("PATCH")
-                .uri(format!("/api/listings/{}", target.id.as_uuid()))
-                .header("content-type", "application/json")
-                .header("x-tenant-id", tenant.as_uuid().to_string())
-                .body(Body::from(r#"{"amount":null}"#))
-                .unwrap(),
-        )
+        .oneshot(patch_cost_request(&key, target.id, r#"{"amount":null}"#))
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);

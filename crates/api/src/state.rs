@@ -3,7 +3,7 @@
 use rust_decimal::Decimal;
 use sellerpilot_domain::DomainError;
 use sellerpilot_rules::{Guardrail, MarginProtector};
-use sellerpilot_store::{ListingRepo, OrderRepo, ProposalRepo};
+use sellerpilot_store::{ApiKeyRepo, ListingRepo, OrderRepo, ProposalRepo};
 use sqlx::PgPool;
 
 /// Router'a paylaşılan durum.
@@ -17,6 +17,8 @@ pub struct AppState {
     pub proposals: ProposalRepo,
     /// İlan deposu.
     pub listings: ListingRepo,
+    /// API anahtarı deposu.
+    pub api_keys: ApiKeyRepo,
     /// Fiyat politikası (varsayılan; tenant bazlı yapılandırma sonra).
     pub guardrail: Guardrail,
     /// Marj koruma üreteci (varsayılan hedef marj).
@@ -30,6 +32,7 @@ impl AppState {
             orders: OrderRepo::new(pool.clone()),
             proposals: ProposalRepo::new(pool.clone()),
             listings: ListingRepo::new(pool.clone()),
+            api_keys: ApiKeyRepo::new(pool.clone()),
             // %5 minimum marj, üst fiyat sınırı yok, pencere başına %50 delta.
             guardrail: Guardrail::new(Decimal::new(5, 2), None, Decimal::new(50, 2))?,
             // Hedef marj %15.

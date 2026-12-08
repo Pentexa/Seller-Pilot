@@ -31,7 +31,6 @@ type Listing = {
   cost: Money | null;
 };
 
-const DEMO_TENANT = "11111111-1111-4111-8111-111111111111";
 const DEMO_LISTING = "22222222-2222-4222-8222-222222222222";
 const DEFAULT_USER_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -55,7 +54,7 @@ function shortId(id: string): string {
 }
 
 export default function Home() {
-  const [tenantId, setTenantId] = useState("");
+  const [apiKey, setTenantId] = useState("");
   const [userId, setUserId] = useState(DEFAULT_USER_ID);
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -67,18 +66,18 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    const stored = window.localStorage.getItem("sellerpilot.tenant");
+    const stored = window.localStorage.getItem("sellerpilot.apiKey");
     if (stored) {
       setTenantId(stored);
     }
   }, []);
 
   useEffect(() => {
-    window.localStorage.setItem("sellerpilot.tenant", tenantId);
-  }, [tenantId]);
+    window.localStorage.setItem("sellerpilot.apiKey", apiKey);
+  }, [apiKey]);
 
   const load = useCallback(async () => {
-    if (!tenantId) {
+    if (!apiKey) {
       setProposals([]);
       setOrders([]);
       setListings([]);
@@ -86,7 +85,7 @@ export default function Home() {
     }
     try {
       setError(null);
-      const headers = { "x-tenant-id": tenantId };
+      const headers = { authorization: `Bearer ${apiKey}` };
       const [proposalData, orderData, listingData] = await Promise.all([
         api<Proposal[]>("/api/proposals?status=draft", { headers }),
         api<Order[]>("/api/orders?limit=10", { headers }),
@@ -98,7 +97,7 @@ export default function Home() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
-  }, [tenantId]);
+  }, [apiKey]);
 
   useEffect(() => {
     void load();
@@ -110,7 +109,7 @@ export default function Home() {
     try {
       await api<Proposal>(`/api/proposals/${id}/approve`, {
         method: "POST",
-        headers: { "x-tenant-id": tenantId, "x-user-id": userId },
+        headers: { authorization: `Bearer ${apiKey}`, "x-user-id": userId },
       });
       setNotice("Öneri onaylandı ve kuyruğa (outbox) yazıldı.");
       await load();
@@ -127,7 +126,7 @@ export default function Home() {
     try {
       const report = await api<{ scanned: number; created: number }>(
         "/api/proposals/generate",
-        { method: "POST", headers: { "x-tenant-id": tenantId } },
+        { method: "POST", headers: { authorization: `Bearer ${apiKey}` } },
       );
       setNotice(
         `${report.scanned} ilan tarandı, ${report.created} yeni öneri oluşturuldu.`,
@@ -155,7 +154,7 @@ export default function Home() {
         method: "PATCH",
         headers: {
           "content-type": "application/json",
-          "x-tenant-id": tenantId,
+          authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify({
           amount: input.trim() === "" ? null : input.trim(),
@@ -180,7 +179,7 @@ export default function Home() {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "x-tenant-id": tenantId,
+          authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify({
           listing_id: listingId,
@@ -230,11 +229,11 @@ export default function Home() {
         <h2>Bağlantı</h2>
         <div className="row">
           <label>
-            Tenant ID (mağaza)
+            API Anahtarı
             <input
-              value={tenantId}
+              value={apiKey}
               onChange={(event) => setTenantId(event.target.value)}
-              placeholder="uuid"
+              placeholder="sp_..."
             />
           </label>
           <label>
@@ -247,14 +246,9 @@ export default function Home() {
           </label>
         </div>
         <p className="hint">
-          Demo verisiyle denemek için:{" "}
-          <button
-            type="button"
-            className="link"
-            onClick={() => setTenantId(DEMO_TENANT)}
-          >
-            Demo mağaza kimliğini doldur
-          </button>
+          Anahtar yoksa üret:{" "}
+          <code>cargo run -p sellerpilot-api --bin sellerpilot-keygen</code>{" "}
+          (TENANT_ID ortam değişkeniyle)
         </p>
       </section>
 
@@ -266,7 +260,7 @@ export default function Home() {
           <h2>Onay bekleyen öneriler ({proposals.length})</h2>
           <button
             className="ghost"
-            disabled={busy || !tenantId}
+            disabled={busy || !apiKey}
             onClick={() => void generate()}
           >
             Öneri üret
@@ -274,9 +268,9 @@ export default function Home() {
         </div>
         {proposals.length === 0 ? (
           <p className="muted">
-            {tenantId
+            {apiKey
               ? "Onay bekleyen öneri yok."
-              : "Önce mağaza (tenant) kimliğini gir."}
+              : "Önce API anahtarını gir."}
           </p>
         ) : (
           <ul>
@@ -327,7 +321,7 @@ export default function Home() {
               />
             </label>
           </div>
-          <button type="submit" disabled={busy || !tenantId}>
+          <button type="submit" disabled={busy || !apiKey}>
             Taslak öneri oluştur
           </button>
         </form>
@@ -341,7 +335,7 @@ export default function Home() {
         <h2>İlanlar ({listings.length})</h2>
         {listings.length === 0 ? (
           <p className="muted">
-            {tenantId ? "İlan yok." : "Önce mağaza (tenant) kimliğini gir."}
+            {apiKey ? "İlan yok." : "Önce API anahtarını gir."}
           </p>
         ) : (
           <table>

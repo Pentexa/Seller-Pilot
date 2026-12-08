@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::dto::MoneyDto;
-use super::extractors::{TenantHeader, UserHeader};
+use super::extractors::{AuthTenant, UserHeader};
 use crate::{ApiError, AppState};
 
 /// `POST /api/proposals` gövdesi.
@@ -33,7 +33,7 @@ pub struct CreateProposalRequest {
 /// Gerçek üründe öneriler AI işlerinden doğar; bu uç panel ve testler içindir.
 pub async fn create_proposal(
     State(state): State<AppState>,
-    TenantHeader(tenant): TenantHeader,
+    AuthTenant(tenant): AuthTenant,
     Json(request): Json<CreateProposalRequest>,
 ) -> Result<(StatusCode, Json<ProposalDto>), ApiError> {
     let amount = Decimal::from_str(&request.amount)
@@ -55,7 +55,7 @@ pub async fn create_proposal(
 /// Maliyet biliniyorsa onaydan önce guardrail çalışır; reddedilirse 422 döner.
 pub async fn approve_proposal(
     State(state): State<AppState>,
-    TenantHeader(tenant): TenantHeader,
+    AuthTenant(tenant): AuthTenant,
     UserHeader(user): UserHeader,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ProposalDto>, ApiError> {
@@ -82,7 +82,7 @@ pub async fn approve_proposal(
 /// `POST /api/proposals/generate` - ilanlar için deterministik öneri üretir.
 pub async fn generate_proposals(
     State(state): State<AppState>,
-    TenantHeader(tenant): TenantHeader,
+    AuthTenant(tenant): AuthTenant,
 ) -> Result<Json<GenerateReport>, ApiError> {
     let listings = state.listings.list(&tenant, 500).await?;
     let scanned = listings.len();
@@ -124,7 +124,7 @@ pub struct ListProposalsParams {
 /// `GET /api/proposals?status=draft` - tenant'ın önerilerini listeler.
 pub async fn list_proposals(
     State(state): State<AppState>,
-    TenantHeader(tenant): TenantHeader,
+    AuthTenant(tenant): AuthTenant,
     Query(params): Query<ListProposalsParams>,
 ) -> Result<Json<Vec<ProposalDto>>, ApiError> {
     let status = match params.status.as_deref() {

@@ -8,7 +8,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::dto::MoneyDto;
-use super::extractors::TenantHeader;
+use super::extractors::AuthTenant;
 use crate::{ApiError, AppState};
 
 /// Listeleme parametreleri.
@@ -20,7 +20,7 @@ pub struct ListParams {
 /// `GET /api/orders` - tenant'ın siparişlerini listeler.
 pub async fn list_orders(
     State(state): State<AppState>,
-    TenantHeader(tenant): TenantHeader,
+    AuthTenant(tenant): AuthTenant,
     Query(params): Query<ListParams>,
 ) -> Result<Json<Vec<OrderDto>>, ApiError> {
     let limit = params.limit.unwrap_or(50).clamp(1, 200);

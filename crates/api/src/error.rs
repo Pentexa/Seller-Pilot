@@ -12,12 +12,12 @@ use thiserror::Error;
 /// API katmanının hata tipi.
 #[derive(Debug, Error)]
 pub enum ApiError {
-    /// `X-Tenant-Id` başlığı yok.
-    #[error("X-Tenant-Id başlığı gerekli")]
-    MissingTenant,
-    /// `X-Tenant-Id` bir UUID değil.
-    #[error("X-Tenant-Id geçersiz")]
-    InvalidTenant,
+    /// `Authorization: Bearer` başlığı yok.
+    #[error("Authorization: Bearer <api-key> başlığı gerekli")]
+    MissingApiKey,
+    /// API anahtarı tanınmadı veya iptal edilmiş.
+    #[error("API anahtarı geçersiz")]
+    InvalidApiKey,
     /// `X-User-Id` başlığı yok.
     #[error("X-User-Id başlığı gerekli")]
     MissingUser,
@@ -45,8 +45,8 @@ impl From<sqlx::Error> for ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, message) = match &self {
-            Self::MissingTenant | Self::MissingUser => (StatusCode::UNAUTHORIZED, self.to_string()),
-            Self::InvalidTenant | Self::InvalidUser => (StatusCode::BAD_REQUEST, self.to_string()),
+            Self::MissingApiKey | Self::MissingUser => (StatusCode::UNAUTHORIZED, self.to_string()),
+            Self::InvalidApiKey | Self::InvalidUser => (StatusCode::UNAUTHORIZED, self.to_string()),
             Self::GuardrailRejected(_) => (StatusCode::UNPROCESSABLE_ENTITY, self.to_string()),
             Self::Database | Self::Domain(DomainError::Database) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
