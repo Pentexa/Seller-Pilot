@@ -3,6 +3,7 @@ name = "sellerpilot-api"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+default-run = "sellerpilot-api"
 
 [dependencies]
 axum.workspace = true
