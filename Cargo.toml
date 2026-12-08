@@ -1,0 +1,74 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/api",
+    "crates/connectors",
+    "crates/domain",
+    "crates/executor",
+    "crates/rules",
+    "crates/store",
+    "crates/worker",
+]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[workspace.dependencies]
+axum = "0.8"
+backoff = "0.4"
+dashmap = "6"
+dotenvy = "0.15"
+governor = "0.8"
+http-body-util = "0.1"
+proptest = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rust_decimal = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["arbitrary_precision"] }
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio",
+    "postgres",
+    "macros",
+    "migrate",
+    "json",
+    "uuid",
+    "time",
+    "rust_decimal",
+] }
+thiserror = "2"
+time = { version = "0.3", features = ["serde", "serde-well-known"] }
+tokio = { version = "1", features = [
+    "macros",
+    "net",
+    "rt-multi-thread",
+    "signal",
+    "sync",
+    "time",
+    "test-util",
+] }
+tower = { version = "0.5", features = ["util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["serde", "v4"] }
+wiremock = "0.6"
+
+# AGENTS.md madde 1: panik yasak.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+
+# Disk alanı sınırlı makinede derleme çıktısını küçültür.
+[profile.dev]
+debug = false
+incremental = false
+
+[profile.test]
+debug = false
+incremental = false

@@ -1,0 +1,20 @@
+[package]
+name = "sellerpilot-store"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+rust_decimal.workspace = true
+sellerpilot-domain = { path = "../domain" }
+serde_json.workspace = true
+sqlx.workspace = true
+time.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+
+[lints]
+workspace = true

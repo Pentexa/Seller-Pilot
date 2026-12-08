@@ -1,0 +1,36 @@
+{
+  "page": 0,
+  "size": 50,
+  "totalPages": 1,
+  "totalElements": 2,
+  "content": [
+    {
+      "barcode": "SKU-1001",
+      "title": "Pamuklu Tişört",
+      "productMainId": "P-1001",
+      "brandId": 179,
+      "categoryId": 411,
+      "quantity": 12,
+      "stockCode": "M-1001",
+      "salePrice": 99.9,
+      "listPrice": 119.9,
+      "currencyType": "TRY",
+      "approved": true,
+      "onSale": true
+    },
+    {
+      "barcode": "SKU-1002",
+      "title": "Kot Pantolon",
+      "productMainId": "P-1002",
+      "brandId": 180,
+      "categoryId": 412,
+      "quantity": 0,
+      "stockCode": "M-1002",
+      "salePrice": 249.5,
+      "listPrice": 299.0,
+      "currencyType": "TRY",
+      "approved": true,
+      "onSale": false
+    }
+  ]
+}

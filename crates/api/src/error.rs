@@ -1,0 +1,61 @@
+//! API hata modeli: domain hatalarını HTTP yanıtlarına eşler.
+//!
+//! İç ayrıntı (SQL metni, bağlantı bilgisi) asla istemciye sızmaz.
+
+use axum::Json;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use sellerpilot_domain::DomainError;
+use serde_json::json;
+use thiserror::Error;
+
+/// API katmanının hata tipi.
+#[derive(Debug, Error)]
+pub enum ApiError {
+    /// `X-Tenant-Id` başlığı yok.
+    #[error("X-Tenant-Id başlığı gerekli")]
+    MissingTenant,
+    /// `X-Tenant-Id` bir UUID değil.
+    #[error("X-Tenant-Id geçersiz")]
+    InvalidTenant,
+    /// `X-User-Id` başlığı yok.
+    #[error("X-User-Id başlığı gerekli")]
+    MissingUser,
+    /// `X-User-Id` bir UUID değil.
+    #[error("X-User-Id geçersiz")]
+    InvalidUser,
+    /// Guardrail fiyatı reddetti.
+    #[error("guardrail reddetti: {0}")]
+    GuardrailRejected(String),
+    /// Domain hatası.
+    #[error(transparent)]
+    Domain(#[from] DomainError),
+    /// Veritabanı erişilemez.
+    #[error("veritabanı hatası")]
+    Database,
+}
+
+impl From<sqlx::Error> for ApiError {
+    fn from(error: sqlx::Error) -> Self {
+        tracing::error!(%error, "veritabanı hatası");
+        Self::Database
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, message) = match &self {
+            Self::MissingTenant | Self::MissingUser => (StatusCode::UNAUTHORIZED, self.to_string()),
+            Self::InvalidTenant | Self::InvalidUser => (StatusCode::BAD_REQUEST, self.to_string()),
+            Self::GuardrailRejected(_) => (StatusCode::UNPROCESSABLE_ENTITY, self.to_string()),
+            Self::Database | Self::Domain(DomainError::Database) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "sunucu hatası".to_owned(),
+            ),
+            Self::Domain(DomainError::NotFound(_)) => (StatusCode::NOT_FOUND, self.to_string()),
+            Self::Domain(DomainError::Conflict(_)) => (StatusCode::CONFLICT, self.to_string()),
+            Self::Domain(error) => (StatusCode::UNPROCESSABLE_ENTITY, error.to_string()),
+        };
+        (status, Json(json!({ "error": message }))).into_response()
+    }
+}

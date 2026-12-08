@@ -1,0 +1,80 @@
+{
+  "page": 0,
+  "size": 50,
+  "totalPages": 1,
+  "totalElements": 2,
+  "content": [
+    {
+      "shipmentPackageId": 78546633,
+      "orderNumber": "5109320855",
+      "grossAmount": 195.99,
+      "totalDiscount": 10.0,
+      "totalTyDiscount": 0,
+      "customerFirstName": "Ayşe",
+      "customerLastName": "Yılmaz",
+      "customerEmail": "ayse@example.com",
+      "customerId": 123456,
+      "customerPhone": "+905551234567",
+      "status": "Delivered",
+      "orderDate": 1685971271000,
+      "lastModifiedDate": 1685971300000,
+      "lines": [
+        {
+          "lineId": 1234567890,
+          "barcode": "SKU-1001",
+          "productCode": "P-1001",
+          "merchantSku": "M-1001",
+          "productName": "Pamuklu Tişört",
+          "quantity": 2,
+          "amount": 97.995,
+          "discount": 0,
+          "tyDiscount": 0,
+          "productSize": "M",
+          "productColor": "Beyaz"
+        },
+        {
+          "lineId": 1234567891,
+          "barcode": "SKU-1002",
+          "productCode": "P-1002",
+          "merchantSku": "M-1002",
+          "productName": "Kot Pantolon",
+          "quantity": 1,
+          "amount": 97.995,
+          "discount": 5.0,
+          "tyDiscount": 0,
+          "productSize": "32",
+          "productColor": "Mavi"
+        }
+      ]
+    },
+    {
+      "shipmentPackageId": 78546634,
+      "orderNumber": "5109320856",
+      "grossAmount": 50.0,
+      "totalDiscount": 0,
+      "customerFirstName": "Mehmet",
+      "customerLastName": "Demir",
+      "customerEmail": "mehmet@example.com",
+      "customerId": 123457,
+      "customerPhone": "+905551234568",
+      "status": "Cancelled",
+      "orderDate": 1685971300000,
+      "lastModifiedDate": 1685971400000,
+      "lines": [
+        {
+          "lineId": 1234567892,
+          "barcode": "SKU-1003",
+          "productCode": "P-1003",
+          "merchantSku": "M-1003",
+          "productName": "Deri Cüzdan",
+          "quantity": 1,
+          "amount": 50.0,
+          "discount": 0,
+          "tyDiscount": 0,
+          "productSize": "Standart",
+          "productColor": "Kahve"
+        }
+      ]
+    }
+  ]
+}

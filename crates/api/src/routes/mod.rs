@@ -1,0 +1,35 @@
+//! HTTP rotaları.
+
+pub mod dto;
+pub mod extractors;
+pub mod health;
+pub mod listings;
+pub mod orders;
+pub mod proposals;
+
+use axum::Router;
+use axum::routing::{get, post};
+
+use crate::AppState;
+
+/// Tüm uç noktaları tek router'da toplar.
+pub fn build_router(state: AppState) -> Router {
+    Router::new()
+        .route("/healthz", get(health::healthz))
+        .route("/readyz", get(health::readyz))
+        .route("/api/orders", get(orders::list_orders))
+        .route("/api/listings", get(listings::list_listings))
+        .route(
+            "/api/proposals",
+            get(proposals::list_proposals).post(proposals::create_proposal),
+        )
+        .route(
+            "/api/proposals/generate",
+            post(proposals::generate_proposals),
+        )
+        .route(
+            "/api/proposals/{id}/approve",
+            post(proposals::approve_proposal),
+        )
+        .with_state(state)
+}

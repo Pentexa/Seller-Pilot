@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                INSERT INTO listings\n                    (id, tenant_id, marketplace, barcode, title, price, currency, quantity, cost)\n                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)\n                ON CONFLICT (tenant_id, marketplace, barcode) DO UPDATE SET\n                    title = EXCLUDED.title,\n                    price = EXCLUDED.price,\n                    currency = EXCLUDED.currency,\n                    quantity = EXCLUDED.quantity,\n                    updated_at = now()\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Numeric",
+        "Text",
+        "Int4",
+        "Numeric"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8c748a9ead1413d896f718bd51083b5feb73c4db178824f13191b1e26b4e1d4a"
+}

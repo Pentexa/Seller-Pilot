@@ -1,0 +1,378 @@
+"use client";
+
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+
+type Money = { amount: string; currency: string };
+
+type Proposal = {
+  id: string;
+  listing_id: string;
+  price: Money;
+  status: string;
+};
+
+type Order = {
+  id: string;
+  external_id: string;
+  marketplace: string;
+  status: string;
+  gross_total: Money;
+  total_discount: Money;
+  ordered_at: string;
+  line_count: number;
+};
+
+type Listing = {
+  id: string;
+  barcode: string;
+  title: string;
+  price: Money;
+  quantity: number;
+  cost: Money | null;
+};
+
+const DEMO_TENANT = "11111111-1111-4111-8111-111111111111";
+const DEMO_LISTING = "22222222-2222-4222-8222-222222222222";
+const DEFAULT_USER_ID = "00000000-0000-4000-8000-000000000001";
+
+const STATUS_LABELS: Record<string, string> = {
+  draft: "Onay bekliyor",
+  approved: "Onaylandı",
+  rejected: "Reddedildi",
+};
+
+async function api<T>(path: string, init: RequestInit): Promise<T> {
+  const response = await fetch(path, init);
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`API ${response.status}: ${detail}`);
+  }
+  return (await response.json()) as T;
+}
+
+function shortId(id: string): string {
+  return id.length > 8 ? `${id.slice(0, 8)}…` : id;
+}
+
+export default function Home() {
+  const [tenantId, setTenantId] = useState("");
+  const [userId, setUserId] = useState(DEFAULT_USER_ID);
+  const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [listings, setListings] = useState<Listing[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [listingId, setListingId] = useState(DEMO_LISTING);
+  const [amount, setAmount] = useState("129.90");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const stored = window.localStorage.getItem("sellerpilot.tenant");
+    if (stored) {
+      setTenantId(stored);
+    }
+  }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem("sellerpilot.tenant", tenantId);
+  }, [tenantId]);
+
+  const load = useCallback(async () => {
+    if (!tenantId) {
+      setProposals([]);
+      setOrders([]);
+      setListings([]);
+      return;
+    }
+    try {
+      setError(null);
+      const headers = { "x-tenant-id": tenantId };
+      const [proposalData, orderData, listingData] = await Promise.all([
+        api<Proposal[]>("/api/proposals?status=draft", { headers }),
+        api<Order[]>("/api/orders?limit=10", { headers }),
+        api<Listing[]>("/api/listings?limit=50", { headers }),
+      ]);
+      setProposals(proposalData);
+      setOrders(orderData);
+      setListings(listingData);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, [tenantId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function approve(id: string) {
+    setBusy(true);
+    setNotice(null);
+    try {
+      await api<Proposal>(`/api/proposals/${id}/approve`, {
+        method: "POST",
+        headers: { "x-tenant-id": tenantId, "x-user-id": userId },
+      });
+      setNotice("Öneri onaylandı ve kuyruğa (outbox) yazıldı.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function generate() {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const report = await api<{ scanned: number; created: number }>(
+        "/api/proposals/generate",
+        { method: "POST", headers: { "x-tenant-id": tenantId } },
+      );
+      setNotice(
+        `${report.scanned} ilan tarandı, ${report.created} yeni öneri oluşturuldu.`,
+      );
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setNotice(null);
+    try {
+      await api<Proposal>("/api/proposals", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-tenant-id": tenantId,
+        },
+        body: JSON.stringify({
+          listing_id: listingId,
+          amount,
+          currency: "TRY",
+        }),
+      });
+      setNotice("Taslak öneri oluşturuldu – listeden onaylayabilirsin.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main>
+      <header>
+        <h1>SellerPilot</h1>
+        <p>Pazaryeri satıcıları için AI operasyon asistanı</p>
+      </header>
+
+      <section className="card">
+        <h2>Bu uygulama ne yapar?</h2>
+        <ol className="steps">
+          <li>
+            <strong>AI önerir</strong> – ör. bir ürünün fiyatını 129,90 TL&apos;ye
+            çekmeyi önerir.
+          </li>
+          <li>
+            <strong>Sen onaylarsın</strong> – onaylanmadan hiçbir değişiklik
+            pazaryerine gitmez.
+          </li>
+          <li>
+            <strong>Worker uygular</strong> – onaylı değişiklik kuyruktan alınıp
+            Trendyol&apos;a yazılır.
+          </li>
+        </ol>
+        <p className="hint">
+          Şu an çalışan dilim: fiyat önerisi → onay → kuyruk → Trendyol fiyat
+          güncellemesi. Sipariş listesi pazaryerinden çekilen verileri gösterir.
+        </p>
+      </section>
+
+      <section className="card">
+        <h2>Bağlantı</h2>
+        <div className="row">
+          <label>
+            Tenant ID (mağaza)
+            <input
+              value={tenantId}
+              onChange={(event) => setTenantId(event.target.value)}
+              placeholder="uuid"
+            />
+          </label>
+          <label>
+            Kullanıcı ID (onaylayan)
+            <input
+              value={userId}
+              onChange={(event) => setUserId(event.target.value)}
+              placeholder="uuid"
+            />
+          </label>
+        </div>
+        <p className="hint">
+          Demo verisiyle denemek için:{" "}
+          <button
+            type="button"
+            className="link"
+            onClick={() => setTenantId(DEMO_TENANT)}
+          >
+            Demo mağaza kimliğini doldur
+          </button>
+        </p>
+      </section>
+
+      {error ? <p className="error">{error}</p> : null}
+      {notice ? <p className="notice">{notice}</p> : null}
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Onay bekleyen öneriler ({proposals.length})</h2>
+          <button
+            className="ghost"
+            disabled={busy || !tenantId}
+            onClick={() => void generate()}
+          >
+            Öneri üret
+          </button>
+        </div>
+        {proposals.length === 0 ? (
+          <p className="muted">
+            {tenantId
+              ? "Onay bekleyen öneri yok."
+              : "Önce mağaza (tenant) kimliğini gir."}
+          </p>
+        ) : (
+          <ul>
+            {proposals.map((proposal) => (
+              <li key={proposal.id}>
+                <div>
+                  <strong>
+                    {proposal.price.amount} {proposal.price.currency}
+                  </strong>{" "}
+                  <span className="badge">
+                    {STATUS_LABELS[proposal.status] ?? proposal.status}
+                  </span>
+                  <div className="muted small">
+                    İlan {shortId(proposal.listing_id)} · Öneri{" "}
+                    {shortId(proposal.id)}
+                  </div>
+                </div>
+                <button disabled={busy} onClick={() => void approve(proposal.id)}>
+                  Onayla
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>Yeni fiyat önerisi</h2>
+        <form onSubmit={(event) => void create(event)}>
+          <div className="row">
+            <label>
+              İlan ID
+              <input
+                required
+                value={listingId}
+                onChange={(event) => setListingId(event.target.value)}
+                placeholder="uuid"
+              />
+            </label>
+            <label>
+              Yeni fiyat (TL)
+              <input
+                required
+                inputMode="decimal"
+                value={amount}
+                onChange={(event) => setAmount(event.target.value)}
+                placeholder="129.90"
+              />
+            </label>
+          </div>
+          <button type="submit" disabled={busy || !tenantId}>
+            Taslak öneri oluştur
+          </button>
+        </form>
+        <p className="hint">
+          Öneri &quot;onay bekliyor&quot; olarak doğar; yukarıdaki listeden
+          onaylanınca kuyruğa girer.
+        </p>
+      </section>
+
+      <section className="card">
+        <h2>İlanlar ({listings.length})</h2>
+        {listings.length === 0 ? (
+          <p className="muted">
+            {tenantId ? "İlan yok." : "Önce mağaza (tenant) kimliğini gir."}
+          </p>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>Barkod</th>
+                <th>Başlık</th>
+                <th>Fiyat</th>
+                <th>Maliyet</th>
+                <th>Stok</th>
+              </tr>
+            </thead>
+            <tbody>
+              {listings.map((listing) => (
+                <tr key={listing.id}>
+                  <td>{listing.barcode}</td>
+                  <td>{listing.title}</td>
+                  <td>
+                    {listing.price.amount} {listing.price.currency}
+                  </td>
+                  <td>
+                    {listing.cost
+                      ? `${listing.cost.amount} ${listing.cost.currency}`
+                      : "–"}
+                  </td>
+                  <td>{listing.quantity}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>Son siparişler ({orders.length})</h2>
+        {orders.length === 0 ? (
+          <p className="muted">Henüz sipariş yok.</p>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>Sipariş</th>
+                <th>Durum</th>
+                <th>Tutar</th>
+                <th>Satır</th>
+              </tr>
+            </thead>
+            <tbody>
+              {orders.map((order) => (
+                <tr key={order.id}>
+                  <td>{order.external_id}</td>
+                  <td>{order.status}</td>
+                  <td>
+                    {order.gross_total.amount} {order.gross_total.currency}
+                  </td>
+                  <td>{order.line_count}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </main>
+  );
+}

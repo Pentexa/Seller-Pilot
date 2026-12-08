@@ -1,0 +1,25 @@
+[package]
+name = "sellerpilot-worker"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+dotenvy.workspace = true
+rust_decimal.workspace = true
+sellerpilot-connectors = { path = "../connectors" }
+sellerpilot-domain = { path = "../domain" }
+sellerpilot-executor = { path = "../executor" }
+sellerpilot-store = { path = "../store" }
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+wiremock.workspace = true
+
+[lints]
+workspace = true
