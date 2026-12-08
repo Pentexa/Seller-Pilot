@@ -22,6 +22,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/orders", get(orders::list_orders))
         .route("/api/listings", get(listings::list_listings))
         .route("/api/listings/{id}", patch(listings::update_listing_cost))
+        .route("/api/ai/usage", get(ai::ai_usage))
         .route("/api/dead-letters", get(dead_letters::list_dead_letters))
         .route(
             "/api/proposals",

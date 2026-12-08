@@ -39,6 +39,19 @@ type DeadLetter = {
   created_at: string;
 };
 
+type AiUsage = {
+  spent_micros: number;
+  remaining_micros: number | null;
+};
+
+function formatMicros(micros: number): string {
+  const sign = micros < 0 ? "-" : "";
+  const abs = Math.abs(micros);
+  const whole = Math.trunc(abs / 1_000_000);
+  const fraction = (abs % 1_000_000).toString().padStart(6, "0").slice(0, 2);
+  return `${sign}${whole}.${fraction}`;
+}
+
 const DEMO_LISTING = "22222222-2222-4222-8222-222222222222";
 const DEFAULT_USER_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -68,6 +81,7 @@ export default function Home() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [listings, setListings] = useState<Listing[]>([]);
   const [deadLetters, setDeadLetters] = useState<DeadLetter[]>([]);
+  const [aiUsage, setAiUsage] = useState<AiUsage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [listingId, setListingId] = useState(DEMO_LISTING);
@@ -91,22 +105,25 @@ export default function Home() {
       setOrders([]);
       setListings([]);
       setDeadLetters([]);
+      setAiUsage(null);
       return;
     }
     try {
       setError(null);
       const headers = { authorization: `Bearer ${apiKey}` };
-      const [proposalData, orderData, listingData, deadLetterData] =
+      const [proposalData, orderData, listingData, deadLetterData, usageData] =
         await Promise.all([
           api<Proposal[]>("/api/proposals?status=draft", { headers }),
           api<Order[]>("/api/orders?limit=10", { headers }),
           api<Listing[]>("/api/listings?limit=50", { headers }),
           api<DeadLetter[]>("/api/dead-letters?limit=20", { headers }),
+          api<AiUsage>("/api/ai/usage", { headers }),
         ]);
       setProposals(proposalData);
       setOrders(orderData);
       setListings(listingData);
       setDeadLetters(deadLetterData);
+      setAiUsage(usageData);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
@@ -143,6 +160,29 @@ export default function Home() {
       );
       setNotice(
         `${report.scanned} ilan tarandı, ${report.created} yeni öneri oluşturuldu.`,
+      );
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function generateAi(listingId: string) {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const proposal = await api<Proposal>("/api/proposals/generate-ai", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({ listing_id: listingId }),
+      });
+      setNotice(
+        `AI önerisi oluşturuldu: ${proposal.price.amount} ${proposal.price.currency}`,
       );
       await load();
     } catch (cause) {
@@ -215,6 +255,15 @@ export default function Home() {
         <h1>SellerPilot</h1>
         <p>Pazaryeri satıcıları için AI operasyon asistanı</p>
       </header>
+
+      {aiUsage ? (
+        <p className="muted small">
+          AI bu ay: {formatMicros(aiUsage.spent_micros)} USD harcandı
+          {aiUsage.remaining_micros === null
+            ? " · kota tanımlı değil"
+            : ` · kalan ${formatMicros(aiUsage.remaining_micros)} USD`}
+        </p>
+      ) : null}
 
       <section className="card">
         <h2>Bu uygulama ne yapar?</h2>
@@ -391,6 +440,13 @@ export default function Home() {
                       onClick={() => void editCost(listing)}
                     >
                       Maliyet
+                    </button>{" "}
+                    <button
+                      className="ghost"
+                      disabled={busy}
+                      onClick={() => void generateAi(listing.id)}
+                    >
+                      AI önerisi
                     </button>
                   </td>
                 </tr>

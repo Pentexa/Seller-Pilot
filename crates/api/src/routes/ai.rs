@@ -10,7 +10,7 @@ use sellerpilot_ai::{
 use sellerpilot_domain::{DomainError, ListingId};
 use sellerpilot_rules::{GuardrailDecision, PriceChange};
 use sellerpilot_store::AiUsageRecord;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use time::{OffsetDateTime, Time};
 use uuid::Uuid;
 
@@ -43,10 +43,7 @@ pub async fn generate_ai_proposal(
     let prompt = build_price_optimization_prompt(&listing, &llm.model, 256);
 
     // Kota kapısı: kaba tahmin (yaklaşık girdi tokenı + maksimum çıktı).
-    let month_start = OffsetDateTime::now_utc()
-        .replace_day(1)
-        .map(|at| at.replace_time(Time::MIDNIGHT))
-        .map_err(|_| DomainError::InvariantViolated("ay başı hesaplanamadı"))?;
+    let month_start = month_start()?;
     let remaining = state
         .ai_usage
         .remaining_micros(&tenant, month_start)
@@ -100,4 +97,38 @@ pub async fn generate_ai_proposal(
         .create_draft(&tenant, listing.id, new_price)
         .await?;
     Ok((StatusCode::CREATED, Json(ProposalDto::from(draft))))
+}
+
+/// `GET /api/ai/usage` - bu ayın AI harcaması ve kalan bütçe.
+pub async fn ai_usage(
+    State(state): State<AppState>,
+    AuthTenant(tenant): AuthTenant,
+) -> Result<Json<AiUsageDto>, ApiError> {
+    let month_start = month_start()?;
+    let spent_micros = state.ai_usage.spent_micros(&tenant, month_start).await?;
+    let remaining_micros = state
+        .ai_usage
+        .remaining_micros(&tenant, month_start)
+        .await?;
+    Ok(Json(AiUsageDto {
+        spent_micros,
+        remaining_micros,
+    }))
+}
+
+/// AI kullanım özeti (mikro-USD).
+#[derive(Debug, Serialize)]
+pub struct AiUsageDto {
+    /// Bu ay harcanan.
+    pub spent_micros: i64,
+    /// Kalan bütçe; kota tanımlı değilse `null`.
+    pub remaining_micros: Option<i64>,
+}
+
+/// İçinde bulunulan ayın UTC başlangıcı.
+fn month_start() -> Result<OffsetDateTime, DomainError> {
+    OffsetDateTime::now_utc()
+        .replace_day(1)
+        .map(|at| at.replace_time(Time::MIDNIGHT))
+        .map_err(|_| DomainError::InvariantViolated("ay başı hesaplanamadı"))
 }

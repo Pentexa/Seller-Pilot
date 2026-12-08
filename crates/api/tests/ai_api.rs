@@ -91,6 +91,7 @@ async fn generates_ai_proposal_and_records_cost(pool: PgPool) {
     let app = build_router(state);
 
     let response = app
+        .clone()
         .oneshot(generate_request(&key, target.id))
         .await
         .unwrap();
@@ -107,6 +108,23 @@ async fn generates_ai_proposal_and_records_cost(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(spent, 180);
+
+    // Kullanım özeti ucu aynı veriyi gösterir:
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/ai/usage")
+                .header("authorization", format!("Bearer {key}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["spent_micros"], 180);
+    assert!(json["remaining_micros"].is_null());
 }
 
 #[sqlx::test(migrations = "../../migrations")]
