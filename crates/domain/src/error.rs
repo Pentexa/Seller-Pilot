@@ -49,6 +49,12 @@ pub enum DomainError {
     #[error("kalıcı pazaryeri hatası: {0}")]
     MarketplacePermanent(String),
 
+    #[error("geçici AI sağlayıcı hatası: {0}")]
+    AiTransient(String),
+
+    #[error("kalıcı AI sağlayıcı hatası: {0}")]
+    AiPermanent(String),
+
     #[error("veritabanı hatası")]
     Database,
 
