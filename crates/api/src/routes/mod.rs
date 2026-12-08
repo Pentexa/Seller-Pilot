@@ -1,5 +1,6 @@
 //! HTTP rotaları.
 
+pub mod ai;
 pub mod dead_letters;
 pub mod dto;
 pub mod extractors;
@@ -30,6 +31,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/proposals/generate",
             post(proposals::generate_proposals),
         )
+        .route("/api/proposals/generate-ai", post(ai::generate_ai_proposal))
         .route(
             "/api/proposals/{id}/approve",
             post(proposals::approve_proposal),

@@ -1805,6 +1805,7 @@ name = "sellerpilot-ai"
 version = "0.1.0"
 dependencies = [
  "reqwest",
+ "rust_decimal",
  "sellerpilot-domain",
  "serde",
  "serde_json",
@@ -1820,6 +1821,7 @@ dependencies = [
  "dotenvy",
  "http-body-util",
  "rust_decimal",
+ "sellerpilot-ai",
  "sellerpilot-domain",
  "sellerpilot-rules",
  "sellerpilot-store",

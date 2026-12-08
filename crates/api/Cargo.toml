@@ -9,6 +9,7 @@ default-run = "sellerpilot-api"
 axum.workspace = true
 dotenvy.workspace = true
 rust_decimal.workspace = true
+sellerpilot-ai = { path = "../ai" }
 sellerpilot-domain = { path = "../domain" }
 sellerpilot-rules = { path = "../rules" }
 sellerpilot-store = { path = "../store" }

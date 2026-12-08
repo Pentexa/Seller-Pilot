@@ -27,6 +27,17 @@ pub enum ApiError {
     /// Guardrail fiyatı reddetti.
     #[error("guardrail reddetti: {0}")]
     GuardrailRejected(String),
+    /// LLM yapılandırılmamış.
+    #[error("LLM yapılandırılmamış")]
+    LlmNotConfigured,
+    /// AI bütçesi yetersiz.
+    #[error("AI bütçesi yetersiz: kalan {remaining} mikro-USD, tahmini {estimated}")]
+    AiBudgetExceeded {
+        /// Kalan bütçe (mikro-USD).
+        remaining: i64,
+        /// Tahmini maliyet (mikro-USD).
+        estimated: i64,
+    },
     /// Domain hatası.
     #[error(transparent)]
     Domain(#[from] DomainError),
@@ -48,6 +59,8 @@ impl IntoResponse for ApiError {
             Self::MissingApiKey | Self::MissingUser => (StatusCode::UNAUTHORIZED, self.to_string()),
             Self::InvalidApiKey | Self::InvalidUser => (StatusCode::UNAUTHORIZED, self.to_string()),
             Self::GuardrailRejected(_) => (StatusCode::UNPROCESSABLE_ENTITY, self.to_string()),
+            Self::AiBudgetExceeded { .. } => (StatusCode::UNPROCESSABLE_ENTITY, self.to_string()),
+            Self::LlmNotConfigured => (StatusCode::SERVICE_UNAVAILABLE, self.to_string()),
             Self::Database | Self::Domain(DomainError::Database) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "sunucu hatası".to_owned(),

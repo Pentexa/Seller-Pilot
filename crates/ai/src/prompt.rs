@@ -1,6 +1,9 @@
 //! İstem üretimi ve LLM çıktısının güvenli ayrıştırılması.
 
-use sellerpilot_domain::DomainError;
+use std::str::FromStr;
+
+use rust_decimal::Decimal;
+use sellerpilot_domain::{Currency, DomainError, Listing, Money};
 
 use crate::LlmRequest;
 
@@ -62,6 +65,60 @@ pub fn parse_title_suggestion(text: &str, max_chars: usize) -> Result<String, Do
         ));
     }
     Ok(title.to_owned())
+}
+
+/// Fiyat önerisi istemi için sistem talimatı.
+pub const PRICE_SYSTEM_PROMPT: &str = "Sen bir pazaryeri satıcısının fiyatlarını iyileştiren bir asistansın. \
+Yanıtını yalnızca şu şemada JSON olarak ver: {\"price\": \"129.90\"}. Başka metin yazma. \
+Fiyat, mevcut para biriminde ve pozitif olmalı; maliyetin altına inmemeli.";
+
+/// İlan için fiyat önerisi istemi üretir.
+#[must_use]
+pub fn build_price_optimization_prompt(
+    listing: &Listing,
+    model: &str,
+    max_output_tokens: u32,
+) -> LlmRequest {
+    let cost = listing
+        .cost
+        .map(|cost| format!("{} {}", cost.amount(), cost.currency()))
+        .unwrap_or_else(|| "-".to_owned());
+    let user = format!(
+        "Barkod: {}\nBaşlık: {}\nMevcut fiyat: {} {}\nMaliyet: {}\nStok: {}\n\
+         Görev: bu ilan için rekabetçi ve marj koruyan tek bir satış fiyatı öner.",
+        listing.barcode,
+        listing.title,
+        listing.price.amount(),
+        listing.price.currency(),
+        cost,
+        listing.quantity,
+    );
+    LlmRequest {
+        model: model.to_owned(),
+        system: PRICE_SYSTEM_PROMPT.to_owned(),
+        user,
+        max_output_tokens,
+    }
+}
+
+/// LLM yanıtından fiyat önerisini çıkarır.
+///
+/// Şema dışı, ayrıştırılamayan veya pozitif olmayan fiyat reddedilir.
+pub fn parse_price_suggestion(text: &str, currency: Currency) -> Result<Money, DomainError> {
+    let value: serde_json::Value = serde_json::from_str(text)
+        .map_err(|_| DomainError::AiPermanent("LLM yanıtı JSON değil".to_owned()))?;
+    let raw = value
+        .get("price")
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| DomainError::AiPermanent("LLM yanıtında price yok".to_owned()))?;
+    let amount = Decimal::from_str(raw)
+        .map_err(|_| DomainError::AiPermanent("LLM fiyatı sayı değil".to_owned()))?;
+    if amount <= Decimal::ZERO {
+        return Err(DomainError::AiPermanent(
+            "LLM fiyatı pozitif olmalı".to_owned(),
+        ));
+    }
+    Money::new(amount, currency)
 }
 
 #[cfg(test)]

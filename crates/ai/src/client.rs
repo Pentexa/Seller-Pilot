@@ -1,6 +1,7 @@
 //! Sağlayıcıdan bağımsız LLM istemcisi sözleşmesi.
 
 use std::future::Future;
+use std::pin::Pin;
 
 use sellerpilot_domain::DomainError;
 
@@ -46,6 +47,27 @@ pub trait LlmClient: Send + Sync {
         &self,
         request: &LlmRequest,
     ) -> impl Future<Output = Result<LlmResponse, DomainError>> + Send;
+}
+
+/// Nesne güvenli sarmalayıcı: [`LlmClient`]'ı `dyn` olarak tutmak için.
+///
+/// `LlmClient::complete` RPITIT döndürdüğü için doğrudan `dyn` uyumlu değildir;
+/// bu köprü geleceği kutular. Uygulama katmanı `Arc<dyn DynLlmClient>` tutar.
+pub trait DynLlmClient: Send + Sync {
+    /// [`LlmClient::complete`]'in kutulanmış hâli.
+    fn complete_boxed<'a>(
+        &'a self,
+        request: &'a LlmRequest,
+    ) -> Pin<Box<dyn Future<Output = Result<LlmResponse, DomainError>> + Send + 'a>>;
+}
+
+impl<T: LlmClient> DynLlmClient for T {
+    fn complete_boxed<'a>(
+        &'a self,
+        request: &'a LlmRequest,
+    ) -> Pin<Box<dyn Future<Output = Result<LlmResponse, DomainError>> + Send + 'a>> {
+        Box::pin(self.complete(request))
+    }
 }
 
 #[cfg(test)]
