@@ -9,7 +9,7 @@ use std::time::Duration;
 use sellerpilot_connectors::trendyol::{TrendyolConfig, TrendyolHttpClient};
 use sellerpilot_domain::TenantId;
 use sellerpilot_executor::{ExecutorConfig, spawn_executor};
-use sellerpilot_store::{ListingRepo, OrderRepo, OutboxRepo};
+use sellerpilot_store::{DeadLetterRepo, ListingRepo, OrderRepo, OutboxRepo};
 use sellerpilot_worker::{
     TrendyolMarketplaceClient, TrendyolOrderSync, TrendyolProductSync, dispatch_once,
 };
@@ -59,10 +59,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let outbox = OutboxRepo::new(pool.clone());
     let orders = OrderRepo::new(pool.clone());
-    let listings = ListingRepo::new(pool);
+    let listings = ListingRepo::new(pool.clone());
     let client = TrendyolMarketplaceClient::new(listings.clone(), http.clone());
     let (handle, mut dead_letters, _executor_join) = spawn_executor(client, executor_config);
 
+    let dead_letter_repo = DeadLetterRepo::new(pool.clone());
     tokio::spawn(async move {
         while let Some(letter) = dead_letters.recv().await {
             tracing::error!(
@@ -70,6 +71,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 error = %letter.last_error,
                 "eylem DLQ'ya düştü"
             );
+            if let Err(error) = dead_letter_repo
+                .record(
+                    &letter.proposal.tenant(),
+                    letter.proposal.id(),
+                    letter.attempts,
+                    &letter.last_error,
+                )
+                .await
+            {
+                tracing::error!(%error, "DLQ kaydı yazılamadı");
+            }
         }
     });
 
