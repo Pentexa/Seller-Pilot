@@ -31,6 +31,14 @@ type Listing = {
   cost: Money | null;
 };
 
+type DeadLetter = {
+  id: string;
+  proposal_id: string;
+  attempts: number;
+  last_error: string;
+  created_at: string;
+};
+
 const DEMO_LISTING = "22222222-2222-4222-8222-222222222222";
 const DEFAULT_USER_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -59,6 +67,7 @@ export default function Home() {
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [listings, setListings] = useState<Listing[]>([]);
+  const [deadLetters, setDeadLetters] = useState<DeadLetter[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [listingId, setListingId] = useState(DEMO_LISTING);
@@ -81,19 +90,23 @@ export default function Home() {
       setProposals([]);
       setOrders([]);
       setListings([]);
+      setDeadLetters([]);
       return;
     }
     try {
       setError(null);
       const headers = { authorization: `Bearer ${apiKey}` };
-      const [proposalData, orderData, listingData] = await Promise.all([
-        api<Proposal[]>("/api/proposals?status=draft", { headers }),
-        api<Order[]>("/api/orders?limit=10", { headers }),
-        api<Listing[]>("/api/listings?limit=50", { headers }),
-      ]);
+      const [proposalData, orderData, listingData, deadLetterData] =
+        await Promise.all([
+          api<Proposal[]>("/api/proposals?status=draft", { headers }),
+          api<Order[]>("/api/orders?limit=10", { headers }),
+          api<Listing[]>("/api/listings?limit=50", { headers }),
+          api<DeadLetter[]>("/api/dead-letters?limit=20", { headers }),
+        ]);
       setProposals(proposalData);
       setOrders(orderData);
       setListings(listingData);
+      setDeadLetters(deadLetterData);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
@@ -410,6 +423,32 @@ export default function Home() {
                     {order.gross_total.amount} {order.gross_total.currency}
                   </td>
                   <td>{order.line_count}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>Ölü mektuplar ({deadLetters.length})</h2>
+        {deadLetters.length === 0 ? (
+          <p className="muted">Yürütülemeyen eylem yok.</p>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>Öneri</th>
+                <th>Deneme</th>
+                <th>Son hata</th>
+              </tr>
+            </thead>
+            <tbody>
+              {deadLetters.map((letter) => (
+                <tr key={letter.id}>
+                  <td>{shortId(letter.proposal_id)}</td>
+                  <td>{letter.attempts}</td>
+                  <td>{letter.last_error}</td>
                 </tr>
               ))}
             </tbody>
