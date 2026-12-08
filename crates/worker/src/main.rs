@@ -9,8 +9,10 @@ use std::time::Duration;
 use sellerpilot_connectors::trendyol::{TrendyolConfig, TrendyolHttpClient};
 use sellerpilot_domain::TenantId;
 use sellerpilot_executor::{ExecutorConfig, spawn_executor};
-use sellerpilot_store::{ListingRepo, OutboxRepo};
-use sellerpilot_worker::{TrendyolMarketplaceClient, TrendyolProductSync, dispatch_once};
+use sellerpilot_store::{ListingRepo, OrderRepo, OutboxRepo};
+use sellerpilot_worker::{
+    TrendyolMarketplaceClient, TrendyolOrderSync, TrendyolProductSync, dispatch_once,
+};
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::EnvFilter;
 
@@ -56,6 +58,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     let outbox = OutboxRepo::new(pool.clone());
+    let orders = OrderRepo::new(pool.clone());
     let listings = ListingRepo::new(pool);
     let client = TrendyolMarketplaceClient::new(listings.clone(), http.clone());
     let (handle, mut dead_letters, _executor_join) = spawn_executor(client, executor_config);
@@ -78,6 +81,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             match sync.sync_page(0, 200).await {
                 Ok(written) => tracing::info!(written, "ürün senkronu tamamlandı"),
                 Err(error) => tracing::error!(%error, "ürün senkronu başarısız"),
+            }
+            tokio::time::sleep(sync_interval).await;
+        }
+    });
+
+    // Periyodik sipariş senkronu.
+    let order_sync = TrendyolOrderSync::new(tenant, http.clone(), orders);
+    tokio::spawn(async move {
+        loop {
+            match order_sync.sync_page(0, 200).await {
+                Ok(written) => tracing::info!(written, "sipariş senkronu tamamlandı"),
+                Err(error) => tracing::error!(%error, "sipariş senkronu başarısız"),
             }
             tokio::time::sleep(sync_interval).await;
         }

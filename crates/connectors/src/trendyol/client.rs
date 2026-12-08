@@ -162,6 +162,27 @@ impl TrendyolHttpClient {
         Ok(RawPayload::new(endpoint, OffsetDateTime::now_utc(), body))
     }
 
+    /// Sipariş sayfasını pazaryerinden çeker.
+    ///
+    /// Ham yanıt döner: çağıran onu değişmez arşive yazmalı ve normalize etmelidir.
+    pub async fn fetch_orders(&self, page: u32, size: u32) -> Result<RawPayload, DomainError> {
+        let endpoint = format!(
+            "/integration/order/sellers/{}/orders?page={page}&size={size}",
+            self.config.seller_id
+        );
+        let url = format!("{}{endpoint}", self.config.base_url.trim_end_matches('/'));
+
+        let body = self
+            .send(
+                self.http
+                    .get(&url)
+                    .basic_auth(&self.config.api_key, Some(&self.config.api_secret)),
+            )
+            .await?;
+
+        Ok(RawPayload::new(endpoint, OffsetDateTime::now_utc(), body))
+    }
+
     /// İsteği gönderir; başarılıysa gövdeyi, değilse sınıflandırılmış hatayı döner.
     async fn send(&self, request: reqwest::RequestBuilder) -> Result<Vec<u8>, DomainError> {
         let response = request.send().await.map_err(|error| {

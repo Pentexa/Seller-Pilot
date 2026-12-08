@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use sellerpilot_connectors::trendyol::{TrendyolConfig, TrendyolHttpClient};
 use sellerpilot_domain::{DomainError, Marketplace, TenantId};
-use sellerpilot_store::ListingRepo;
-use sellerpilot_worker::TrendyolProductSync;
+use sellerpilot_store::{ListingRepo, OrderRepo};
+use sellerpilot_worker::{TrendyolOrderSync, TrendyolProductSync};
 use sqlx::PgPool;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -78,4 +78,37 @@ async fn marketplace_error_does_not_touch_db(pool: PgPool) {
             .unwrap()
             .is_none()
     );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn syncs_orders_into_db(pool: PgPool) {
+    let server = MockServer::start().await;
+    let body = r#"{"content":[
+      {
+        "orderNumber": "5109320855",
+        "grossAmount": 195.99,
+        "totalDiscount": 10.0,
+        "status": "Delivered",
+        "orderDate": 1685971271000,
+        "lines": [
+          {"lineId": 1, "barcode": "SKU-1", "quantity": 2, "amount": 97.995, "discount": 0}
+        ]
+      }
+    ]}"#;
+    Mock::given(method("GET"))
+        .and(path("/integration/order/sellers/123/orders"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(body))
+        .mount(&server)
+        .await;
+
+    let tenant = TenantId::generate();
+    let orders = OrderRepo::new(pool);
+    let sync = TrendyolOrderSync::new(tenant, http(server.uri()), orders.clone());
+
+    let written = sync.sync_page(0, 50).await.unwrap();
+
+    assert_eq!(written, 1);
+    let stored = orders.list(&tenant, 10).await.unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored.first().expect("sipariş").external_id, "5109320855");
 }

@@ -140,3 +140,19 @@ async fn fetch_products_maps_server_error_to_transient() {
 
     assert!(matches!(result, Err(DomainError::MarketplaceTransient(_))));
 }
+
+#[tokio::test]
+async fn fetches_orders_as_raw_payload() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/integration/order/sellers/123/orders"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"content":[]}"#))
+        .mount(&server)
+        .await;
+    let client = TrendyolHttpClient::new(config(server.uri())).unwrap();
+
+    let raw = client.fetch_orders(0, 50).await.unwrap();
+
+    assert_eq!(raw.body, br#"{"content":[]}"#.to_vec());
+    assert!(raw.endpoint.contains("page=0&size=50"));
+}
