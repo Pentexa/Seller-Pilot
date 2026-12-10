@@ -47,11 +47,7 @@ services:
     profiles: ["worker"]
     environment:
       DATABASE_URL: postgres://sellerpilot:sellerpilot@postgres:5432/sellerpilot
-      TENANT_ID: ${TENANT_ID:-}
       TRENDYOL_BASE_URL: ${TRENDYOL_BASE_URL:-https://apigw.trendyol.com}
-      TRENDYOL_API_KEY: ${TRENDYOL_API_KEY:-}
-      TRENDYOL_API_SECRET: ${TRENDYOL_API_SECRET:-}
-      TRENDYOL_SELLER_ID: ${TRENDYOL_SELLER_ID:-0}
       RUST_LOG: info
     depends_on:
       migrate:

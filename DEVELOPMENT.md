@@ -70,7 +70,7 @@ cargo test --workspace
   ```
 
   PowerShell'de ortam değişkeni satır içi verilemez; önce `$env:TENANT_NAME = 'demo'` çalıştırın.
-- Worker süreci tek tenant modunda `TENANT_ID` ortam değişkenini kullanır.
+- Worker süreci tenant'ları `tenants` tablosundan, pazaryeri kimlik bilgilerini `marketplace_credentials` tablosundan okur.
 
 ## 5. Veritabanı ve Migrasyon
 

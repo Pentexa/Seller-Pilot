@@ -1,20 +1,34 @@
-//! Worker süreci: outbox'taki onaylı eylemleri pazaryerine taşır.
+//! Worker süreci: outbox sevki, pazaryeri senkronu ve yürütme.
 //!
-//! MVP tek tenant modunda çalışır (`TENANT_ID`); çok kiracılı dağıtım için
-//! tenant döngüsü sonra eklenecek.
+//! Tenant'lar kayıt defterinden okunur; pazaryeri kimlik bilgileri tenant başına
+//! veritabanında tutulur. Bu yüzden `TENANT_ID` ortam değişkeni gerekmez.
 
 use std::num::NonZeroU32;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sellerpilot_connectors::trendyol::{TrendyolConfig, TrendyolHttpClient};
-use sellerpilot_domain::TenantId;
+use sellerpilot_domain::{Marketplace, TenantId};
 use sellerpilot_executor::{ExecutorConfig, spawn_executor};
-use sellerpilot_store::{DeadLetterRepo, ListingRepo, OrderRepo, OutboxRepo};
+use sellerpilot_store::{
+    CredentialsRepo, DeadLetterRepo, ListingRepo, MarketplaceCredentials, OrderRepo, OutboxRepo,
+    TenantRepo,
+};
 use sellerpilot_worker::{
     TrendyolMarketplaceClient, TrendyolOrderSync, TrendyolProductSync, dispatch_once,
 };
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::EnvFilter;
+
+/// Tur başına işlenecek tenant sayısı.
+const TENANT_BATCH: i64 = 100;
+/// Outbox'tan tur başına sahiplenilecek kayıt.
+const DISPATCH_BATCH: i64 = 50;
+/// Outbox kaydı başına azami sahiplenme.
+const MAX_ATTEMPTS: i32 = 5;
+/// Sevk döngüsü aralığı.
+const POLL_INTERVAL: Duration = Duration::from_secs(5);
+/// Pazaryeri senkronu aralığı.
+const SYNC_INTERVAL: Duration = Duration::from_secs(300);
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -35,18 +49,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .connect(&database_url)
         .await?;
 
-    let tenant = TenantId::from_uuid(uuid::Uuid::parse_str(&std::env::var("TENANT_ID")?)?);
-
-    let trendyol_config = TrendyolConfig::new(
-        std::env::var("TRENDYOL_BASE_URL")
-            .unwrap_or_else(|_| "https://apigw.trendyol.com".to_owned()),
-        std::env::var("TRENDYOL_API_KEY")?,
-        std::env::var("TRENDYOL_API_SECRET")?,
-        std::env::var("TRENDYOL_SELLER_ID")?.parse()?,
-        Duration::from_secs(10),
-    )?;
-    let http = TrendyolHttpClient::new(trendyol_config)?;
-
     let executor_config = ExecutorConfig::new(
         1024,
         env_non_zero("EXECUTOR_MAX_ATTEMPTS", 5)?,
@@ -57,12 +59,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Duration::from_secs(30),
     )?;
 
-    let outbox = OutboxRepo::new(pool.clone());
-    let orders = OrderRepo::new(pool.clone());
+    let base_url = std::env::var("TRENDYOL_BASE_URL")
+        .unwrap_or_else(|_| "https://apigw.trendyol.com".to_owned());
+
     let listings = ListingRepo::new(pool.clone());
-    let client = TrendyolMarketplaceClient::new(listings.clone(), http.clone());
+    let credentials = CredentialsRepo::new(pool.clone());
+    let client = TrendyolMarketplaceClient::new(
+        listings.clone(),
+        credentials.clone(),
+        base_url.clone(),
+        Duration::from_secs(10),
+    );
     let (handle, mut dead_letters, _executor_join) = spawn_executor(client, executor_config);
 
+    // DLQ kalıcılığı: ölü mektuplar loglanır ve veritabanına yazılır.
     let dead_letter_repo = DeadLetterRepo::new(pool.clone());
     tokio::spawn(async move {
         while let Some(letter) = dead_letters.recv().await {
@@ -85,46 +95,42 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    // Periyodik ürün senkronu: pazaryeri ilanlarını yerel tabloya çeker.
-    let sync = TrendyolProductSync::new(tenant, http.clone(), listings.clone());
-    let sync_interval = Duration::from_secs(300);
-    tokio::spawn(async move {
-        loop {
-            match sync.sync_page(0, 200).await {
-                Ok(written) => tracing::info!(written, "ürün senkronu tamamlandı"),
-                Err(error) => tracing::error!(%error, "ürün senkronu başarısız"),
-            }
-            tokio::time::sleep(sync_interval).await;
-        }
-    });
+    let tenants = TenantRepo::new(pool.clone());
+    let orders = OrderRepo::new(pool.clone());
+    let outbox = OutboxRepo::new(pool);
 
-    // Periyodik sipariş senkronu.
-    let order_sync = TrendyolOrderSync::new(tenant, http.clone(), orders);
-    tokio::spawn(async move {
-        loop {
-            match order_sync.sync_page(0, 200).await {
-                Ok(written) => tracing::info!(written, "sipariş senkronu tamamlandı"),
-                Err(error) => tracing::error!(%error, "sipariş senkronu başarısız"),
-            }
-            tokio::time::sleep(sync_interval).await;
-        }
-    });
-
-    tracing::info!(tenant = %tenant.as_uuid(), "worker başladı");
-    let poll_interval = Duration::from_secs(5);
+    tracing::info!("worker başladı (çok kiracılı)");
+    let mut last_sync: Option<Instant> = None;
 
     loop {
-        // Tur başına 50 kayıt; kayıt başına en fazla 5 sahiplenme (sonsuz retry yok).
-        match dispatch_once(&outbox, &tenant, &handle, 50, 5).await {
-            Ok(report) if report.dispatched > 0 || report.failed > 0 => {
-                tracing::info!(?report, "tur tamamlandı");
+        match tenants.list_active(TENANT_BATCH).await {
+            Ok(active) => {
+                for tenant in &active {
+                    if let Err(error) =
+                        dispatch_once(&outbox, &tenant.id, &handle, DISPATCH_BATCH, MAX_ATTEMPTS)
+                            .await
+                    {
+                        tracing::error!(
+                            %error,
+                            tenant = %tenant.id.as_uuid(),
+                            "sevk turu başarısız"
+                        );
+                    }
+                }
+
+                let due = last_sync.is_none_or(|last| last.elapsed() >= SYNC_INTERVAL);
+                if due {
+                    for tenant in &active {
+                        sync_tenant(&credentials, &listings, &orders, &base_url, tenant.id).await;
+                    }
+                    last_sync = Some(Instant::now());
+                }
             }
-            Ok(_) => {}
-            Err(error) => tracing::error!(%error, "dispatch turu başarısız"),
+            Err(error) => tracing::error!(%error, "tenant listesi okunamadı"),
         }
 
         tokio::select! {
-            () = tokio::time::sleep(poll_interval) => {}
+            () = tokio::time::sleep(POLL_INTERVAL) => {}
             result = tokio::signal::ctrl_c() => {
                 result?;
                 tracing::info!("kapanıyor");
@@ -134,6 +140,71 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     Ok(())
+}
+
+/// Bir tenant'ın pazaryeri verilerini senkronlar (kimlik bilgisi varsa).
+async fn sync_tenant(
+    credentials: &CredentialsRepo,
+    listings: &ListingRepo,
+    orders: &OrderRepo,
+    base_url: &str,
+    tenant: TenantId,
+) {
+    let credentials = match credentials.get(&tenant, Marketplace::Trendyol).await {
+        Ok(Some(credentials)) => credentials,
+        Ok(None) => return,
+        Err(error) => {
+            tracing::error!(%error, tenant = %tenant.as_uuid(), "kimlik bilgisi okunamadı");
+            return;
+        }
+    };
+
+    let Some(config) = trendyol_config(&credentials, base_url) else {
+        return;
+    };
+    let http = match TrendyolHttpClient::new(config) {
+        Ok(http) => http,
+        Err(error) => {
+            tracing::error!(%error, tenant = %tenant.as_uuid(), "Trendyol istemcisi kurulamadı");
+            return;
+        }
+    };
+
+    if let Err(error) = TrendyolProductSync::new(tenant, http.clone(), listings.clone())
+        .sync_page(0, 200)
+        .await
+    {
+        tracing::error!(%error, tenant = %tenant.as_uuid(), "ürün senkronu başarısız");
+    }
+    if let Err(error) = TrendyolOrderSync::new(tenant, http, orders.clone())
+        .sync_page(0, 200)
+        .await
+    {
+        tracing::error!(%error, tenant = %tenant.as_uuid(), "sipariş senkronu başarısız");
+    }
+}
+
+fn trendyol_config(credentials: &MarketplaceCredentials, base_url: &str) -> Option<TrendyolConfig> {
+    let seller_id = match u64::try_from(credentials.seller_id) {
+        Ok(seller_id) => seller_id,
+        Err(_) => {
+            tracing::error!("seller_id pozitif olmalı");
+            return None;
+        }
+    };
+    match TrendyolConfig::new(
+        base_url,
+        &credentials.api_key,
+        &credentials.api_secret,
+        seller_id,
+        Duration::from_secs(10),
+    ) {
+        Ok(config) => Some(config),
+        Err(error) => {
+            tracing::error!(%error, "Trendyol yapılandırması geçersiz");
+            None
+        }
+    }
 }
 
 fn env_non_zero(name: &str, default: u32) -> Result<NonZeroU32, Box<dyn std::error::Error>> {

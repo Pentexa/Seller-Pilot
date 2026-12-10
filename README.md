@@ -59,7 +59,7 @@ docker compose up -d --build            # API :8080, panel :3000
 docker compose --profile worker up -d   # worker (TENANT_ID + Trendyol kimlik bilgileri gerekir)
 ```
 
-`migrate` servisi şemayı uyguladıktan sonra `api` başlar. `worker` profili `TENANT_ID` ve `TRENDYOL_*` değişkenlerini ortamdan okur.
+`migrate` servisi şemayı uyguladıktan sonra `api` başlar. `worker` profili tenant'ları ve pazaryeri kimlik bilgilerini veritabanından okur (çoğu durumda yalnızca `TRENDYOL_BASE_URL` gerekir).
 
 ## Testler
 
