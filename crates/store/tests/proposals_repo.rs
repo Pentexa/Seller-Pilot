@@ -103,6 +103,37 @@ async fn other_tenant_cannot_approve_or_see(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn reject_sets_status_without_outbox(pool: PgPool) {
+    let outbox = OutboxRepo::new(pool.clone());
+    let repo = ProposalRepo::new(pool);
+    let tenant = TenantId::generate();
+    let draft = repo
+        .create_draft(&tenant, ListingId::generate(), money("10"))
+        .await
+        .unwrap();
+
+    let rejected = repo
+        .reject(&tenant, draft.id, UserId::generate())
+        .await
+        .unwrap();
+
+    assert_eq!(rejected.status, ProposalStatus::Rejected);
+    // Red, yürütme niyeti üretmez:
+    assert!(
+        outbox
+            .claim_pending(&tenant, 10, 5)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    // Aynı öneri ikinci kez karara bağlanamaz:
+    assert!(matches!(
+        repo.reject(&tenant, draft.id, UserId::generate()).await,
+        Err(DomainError::Conflict(_))
+    ));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn find_is_tenant_scoped(pool: PgPool) {
     let repo = ProposalRepo::new(pool);
     let tenant_a = TenantId::generate();

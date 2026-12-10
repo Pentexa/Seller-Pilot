@@ -211,3 +211,37 @@ async fn approve_is_rejected_when_guardrail_fails(pool: PgPool) {
 
     assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn reject_marks_proposal_and_skips_outbox(pool: PgPool) {
+    let tenant = TenantId::generate();
+    let user = UserId::generate();
+    let key = api_key(&pool, tenant).await;
+    let outbox = OutboxRepo::new(pool.clone());
+    let app = build_router(AppState::new(pool).unwrap());
+
+    let id = create_proposal(&app, &key).await;
+
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/proposals/{id}/reject"))
+                .header("authorization", format!("Bearer {key}"))
+                .header("x-user-id", user.as_uuid().to_string())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    // Red, yürütme niyeti üretmez:
+    assert!(
+        outbox
+            .claim_pending(&tenant, 10, 5)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}

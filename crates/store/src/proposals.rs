@@ -119,19 +119,7 @@ impl ProposalRepo {
         .map_err(map_sqlx_error)?;
 
         let Some(row) = row else {
-            let exists = sqlx::query_scalar!(
-                r#"SELECT EXISTS(SELECT 1 FROM proposals WHERE id = $1 AND tenant_id = $2) AS "exists!""#,
-                id.as_uuid(),
-                tenant.as_uuid(),
-            )
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(map_sqlx_error)?;
-            return Err(if exists {
-                DomainError::Conflict("öneri zaten karara bağlanmış")
-            } else {
-                DomainError::NotFound("öneri")
-            });
+            return Err(decided_error(&mut tx, tenant, id).await);
         };
 
         let payload = serde_json::json!({
@@ -155,6 +143,42 @@ impl ProposalRepo {
         .execute(&mut *tx)
         .await
         .map_err(map_sqlx_error)?;
+
+        tx.commit().await.map_err(map_sqlx_error)?;
+        row_to_proposal(row)
+    }
+
+    /// Öneriyi reddeder; outbox'a hiçbir şey yazmaz.
+    ///
+    /// - Öneri yoksa: [`DomainError::NotFound`]
+    /// - Zaten karara bağlanmışsa: [`DomainError::Conflict`]
+    pub async fn reject(
+        &self,
+        tenant: &TenantId,
+        id: ProposalId,
+        rejected_by: UserId,
+    ) -> Result<PriceProposal, DomainError> {
+        let mut tx = self.pool.begin().await.map_err(map_sqlx_error)?;
+
+        let row = sqlx::query_as!(
+            ProposalRow,
+            r#"
+            UPDATE proposals
+            SET status = 'rejected', decided_at = now(), decided_by = $3
+            WHERE id = $1 AND tenant_id = $2 AND status = 'draft'
+            RETURNING id, tenant_id, listing_id, proposed_price, currency, status
+            "#,
+            id.as_uuid(),
+            tenant.as_uuid(),
+            rejected_by.as_uuid(),
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(map_sqlx_error)?;
+
+        let Some(row) = row else {
+            return Err(decided_error(&mut tx, tenant, id).await);
+        };
 
         tx.commit().await.map_err(map_sqlx_error)?;
         row_to_proposal(row)
@@ -209,4 +233,24 @@ fn row_to_proposal(row: ProposalRow) -> Result<PriceProposal, DomainError> {
         price: Money::new(row.proposed_price, currency)?,
         status,
     })
+}
+
+/// Öneri neden karara bağlanamadı: yok mu, zaten karar verilmiş mi?
+async fn decided_error(
+    connection: &mut sqlx::PgConnection,
+    tenant: &TenantId,
+    id: ProposalId,
+) -> DomainError {
+    match sqlx::query_scalar!(
+        r#"SELECT EXISTS(SELECT 1 FROM proposals WHERE id = $1 AND tenant_id = $2) AS "exists!""#,
+        id.as_uuid(),
+        tenant.as_uuid(),
+    )
+    .fetch_one(connection)
+    .await
+    {
+        Ok(true) => DomainError::Conflict("öneri zaten karara bağlanmış"),
+        Ok(false) => DomainError::NotFound("öneri"),
+        Err(error) => map_sqlx_error(error),
+    }
 }

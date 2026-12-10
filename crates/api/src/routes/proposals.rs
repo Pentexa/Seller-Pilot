@@ -79,6 +79,20 @@ pub async fn approve_proposal(
     Ok(Json(ProposalDto::from(proposal)))
 }
 
+/// `POST /api/proposals/{id}/reject` - öneriyi reddeder (outbox'a yazmaz).
+pub async fn reject_proposal(
+    State(state): State<AppState>,
+    AuthTenant(tenant): AuthTenant,
+    UserHeader(user): UserHeader,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ProposalDto>, ApiError> {
+    let proposal = state
+        .proposals
+        .reject(&tenant, ProposalId::from_uuid(id), user)
+        .await?;
+    Ok(Json(ProposalDto::from(proposal)))
+}
+
 /// `POST /api/proposals/generate` - ilanlar için deterministik öneri üretir.
 pub async fn generate_proposals(
     State(state): State<AppState>,

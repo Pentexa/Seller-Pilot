@@ -150,6 +150,26 @@ export default function Home() {
     }
   }
 
+  async function reject(id: string) {
+    setBusy(true);
+    setNotice(null);
+    try {
+      await api<Proposal>(`/api/proposals/${id}/reject`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${apiKey}`,
+          "x-user-id": userId,
+        },
+      });
+      setNotice("Öneri reddedildi.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function generate() {
     setBusy(true);
     setNotice(null);
@@ -350,9 +370,21 @@ export default function Home() {
                     {shortId(proposal.id)}
                   </div>
                 </div>
-                <button disabled={busy} onClick={() => void approve(proposal.id)}>
-                  Onayla
-                </button>
+                <div>
+                  <button
+                    disabled={busy}
+                    onClick={() => void approve(proposal.id)}
+                  >
+                    Onayla
+                  </button>{" "}
+                  <button
+                    className="ghost"
+                    disabled={busy}
+                    onClick={() => void reject(proposal.id)}
+                  >
+                    Reddet
+                  </button>
+                </div>
               </li>
             ))}
           </ul>

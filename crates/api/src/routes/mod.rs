@@ -37,5 +37,9 @@ pub fn build_router(state: AppState) -> Router {
             "/api/proposals/{id}/approve",
             post(proposals::approve_proposal),
         )
+        .route(
+            "/api/proposals/{id}/reject",
+            post(proposals::reject_proposal),
+        )
         .with_state(state)
 }
