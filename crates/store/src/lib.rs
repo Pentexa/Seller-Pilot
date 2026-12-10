@@ -10,6 +10,7 @@ pub mod listings;
 pub mod orders;
 pub mod outbox;
 pub mod proposals;
+pub mod tenants;
 
 pub use ai_usage::{AiUsageRecord, AiUsageRepo};
 pub use api_keys::{ApiKeyRepo, CreatedApiKey};
@@ -18,6 +19,7 @@ pub use listings::ListingRepo;
 pub use orders::OrderRepo;
 pub use outbox::{OutboxItem, OutboxRepo};
 pub use proposals::{PriceProposal, ProposalRepo};
+pub use tenants::{Tenant, TenantRepo};
 
 use sellerpilot_domain::DomainError;
 

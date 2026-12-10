@@ -1,12 +1,12 @@
-//! Operasyon aracı: bir tenant için API anahtarı üretir.
+//! Operasyon aracı: bir mağaza (tenant) için API anahtarı üretir.
 //!
-//! Anahtar yalnızca bir kez yazdırılır; veritabanında SHA-256 özeti saklanır.
+//! Mağaza adı yoksa oluşturulur. Anahtar yalnızca bir kez yazdırılır;
+//! veritabanında SHA-256 özeti saklanır.
 //!
 //! Kullanım:
-//! `TENANT_ID=<uuid> DATABASE_URL=... cargo run -p sellerpilot-api --bin sellerpilot-keygen`
+//! `TENANT_NAME=demo DATABASE_URL=... cargo run -p sellerpilot-api --bin sellerpilot-keygen`
 
-use sellerpilot_domain::TenantId;
-use sellerpilot_store::ApiKeyRepo;
+use sellerpilot_store::{ApiKeyRepo, TenantRepo};
 use sqlx::postgres::PgPoolOptions;
 
 #[tokio::main]
@@ -21,11 +21,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .connect(&database_url)
         .await?;
 
-    let tenant = TenantId::from_uuid(uuid::Uuid::parse_str(&std::env::var("TENANT_ID")?)?);
-    let repo = ApiKeyRepo::new(pool);
-    let created = repo.create(&tenant, "keygen").await?;
+    let tenant = TenantRepo::new(pool.clone())
+        .get_or_create(&std::env::var("TENANT_NAME")?)
+        .await?;
+    let created = ApiKeyRepo::new(pool).create(&tenant.id, "keygen").await?;
 
-    println!("tenant:  {}", created.tenant.as_uuid());
+    println!("tenant:  {} ({})", tenant.id.as_uuid(), tenant.name);
     println!("api_key: {}", created.plaintext);
     Ok(())
 }
