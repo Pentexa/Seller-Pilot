@@ -78,6 +78,7 @@ export default function Home() {
   const [apiKey, setTenantId] = useState("");
   const [userId, setUserId] = useState(DEFAULT_USER_ID);
   const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [history, setHistory] = useState<Proposal[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [listings, setListings] = useState<Listing[]>([]);
   const [deadLetters, setDeadLetters] = useState<DeadLetter[]>([]);
@@ -102,6 +103,7 @@ export default function Home() {
   const load = useCallback(async () => {
     if (!apiKey) {
       setProposals([]);
+      setHistory([]);
       setOrders([]);
       setListings([]);
       setDeadLetters([]);
@@ -111,15 +113,25 @@ export default function Home() {
     try {
       setError(null);
       const headers = { authorization: `Bearer ${apiKey}` };
-      const [proposalData, orderData, listingData, deadLetterData, usageData] =
-        await Promise.all([
-          api<Proposal[]>("/api/proposals?status=draft", { headers }),
-          api<Order[]>("/api/orders?limit=10", { headers }),
-          api<Listing[]>("/api/listings?limit=50", { headers }),
-          api<DeadLetter[]>("/api/dead-letters?limit=20", { headers }),
-          api<AiUsage>("/api/ai/usage", { headers }),
-        ]);
+      const [
+        proposalData,
+        approvedData,
+        rejectedData,
+        orderData,
+        listingData,
+        deadLetterData,
+        usageData,
+      ] = await Promise.all([
+        api<Proposal[]>("/api/proposals?status=draft", { headers }),
+        api<Proposal[]>("/api/proposals?status=approved", { headers }),
+        api<Proposal[]>("/api/proposals?status=rejected", { headers }),
+        api<Order[]>("/api/orders?limit=10", { headers }),
+        api<Listing[]>("/api/listings?limit=50", { headers }),
+        api<DeadLetter[]>("/api/dead-letters?limit=20", { headers }),
+        api<AiUsage>("/api/ai/usage", { headers }),
+      ]);
       setProposals(proposalData);
+      setHistory([...approvedData, ...rejectedData]);
       setOrders(orderData);
       setListings(listingData);
       setDeadLetters(deadLetterData);
@@ -388,6 +400,34 @@ export default function Home() {
               </li>
             ))}
           </ul>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>Karar verilmiş öneriler ({history.length})</h2>
+        {history.length === 0 ? (
+          <p className="muted">Henüz onaylanmış veya reddedilmiş öneri yok.</p>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>Fiyat</th>
+                <th>Durum</th>
+                <th>İlan</th>
+              </tr>
+            </thead>
+            <tbody>
+              {history.map((proposal) => (
+                <tr key={proposal.id}>
+                  <td>
+                    {proposal.price.amount} {proposal.price.currency}
+                  </td>
+                  <td>{STATUS_LABELS[proposal.status] ?? proposal.status}</td>
+                  <td>{shortId(proposal.listing_id)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </section>
 
