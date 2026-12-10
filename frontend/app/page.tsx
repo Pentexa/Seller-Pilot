@@ -110,6 +110,16 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
+function Skeleton({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="skeleton" aria-hidden="true">
+      {Array.from({ length: rows }, (_, index) => (
+        <div key={index} className="skeleton-row" />
+      ))}
+    </div>
+  );
+}
+
 export default function Home() {
   const [apiKey, setApiKey] = useState("");
   const [userId, setUserId] = useState(DEFAULT_USER_ID);
@@ -131,6 +141,8 @@ export default function Home() {
   const [listingId, setListingId] = useState("");
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [selectedIndex, setSelectedIndex] = useState(0);
 
   // Saklanan anahtarı yükle; ancak yüklendikten sonra geri yaz (boş değer ezmesin).
   useEffect(() => {
@@ -162,6 +174,7 @@ export default function Home() {
     }
     try {
       setError(null);
+      setLoading(true);
       const headers = { authorization: `Bearer ${apiKey}` };
       const [
         proposalData,
@@ -194,6 +207,8 @@ export default function Home() {
       setCredentials(credentialData);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setLoading(false);
     }
   }, [apiKey]);
 
@@ -202,6 +217,56 @@ export default function Home() {
     const timer = window.setTimeout(() => void load(), 400);
     return () => window.clearTimeout(timer);
   }, [load]);
+
+  // Seçim listesi küçülünce indeksi sınırla.
+  useEffect(() => {
+    setSelectedIndex((index) => Math.min(index, Math.max(proposals.length - 1, 0)));
+  }, [proposals.length]);
+
+  // Bildirim 4 sn sonra kendiliğinden kapanır.
+  useEffect(() => {
+    if (!notice) {
+      return;
+    }
+    const timer = window.setTimeout(() => setNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  // Klavye: j/k gez, a onayla, r reddet (girdi alanları hariç).
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (busy || proposals.length === 0) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) {
+        return;
+      }
+      const active = proposals[Math.min(selectedIndex, proposals.length - 1)];
+      if (!active) {
+        return;
+      }
+      switch (event.key) {
+        case "j":
+          setSelectedIndex((index) => Math.min(index + 1, proposals.length - 1));
+          break;
+        case "k":
+          setSelectedIndex((index) => Math.max(index - 1, 0));
+          break;
+        case "a":
+          void approve(active.id);
+          break;
+        case "r":
+          void reject(active.id);
+          break;
+        default:
+          return;
+      }
+      event.preventDefault();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   async function approve(id: string) {
     setBusy(true);
@@ -686,43 +751,51 @@ export default function Home() {
               Yeni öneriler bul
             </button>
           </div>
-          {proposals.length === 0 ? (
+          {loading ? (
+            <Skeleton rows={3} />
+          ) : proposals.length === 0 ? (
             <p className="muted">
               {apiKey
                 ? "Şu an onay bekleyen öneri yok. Yeni öneriler için yukarıdaki düğmeyi kullan."
                 : "Başlamak için erişim anahtarını gir."}
             </p>
           ) : (
-            <ul className="list">
-              {proposals.map((proposal) => (
-                <li key={proposal.id}>
-                  <div>
-                    <strong className="money">
-                      {proposal.price.amount} {proposal.price.currency}
-                    </strong>{" "}
-                    <StatusBadge status={proposal.status} />
-                    <div className="muted small">
-                      {listingLabel(listings, proposal.listing_id)}
+            <>
+              <ul className="list">
+                {proposals.map((proposal, index) => (
+                  <li
+                    key={proposal.id}
+                    className={index === selectedIndex ? "selected" : undefined}
+                  >
+                    <div>
+                      <strong className="money">
+                        {proposal.price.amount} {proposal.price.currency}
+                      </strong>{" "}
+                      <StatusBadge status={proposal.status} />
+                      <div className="muted small">
+                        {listingLabel(listings, proposal.listing_id)}
+                      </div>
                     </div>
-                  </div>
-                  <div className="actions">
-                    <button
-                      disabled={busy}
-                      onClick={() => void approve(proposal.id)}
-                    >
-                      Onayla
-                    </button>
-                    <button
-                      className="ghost"
-                      disabled={busy}
-                      onClick={() => void reject(proposal.id)}
-                    >
-                      Reddet
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
+                    <div className="actions">
+                      <button
+                        disabled={busy}
+                        onClick={() => void approve(proposal.id)}
+                      >
+                        Onayla
+                      </button>
+                      <button
+                        className="ghost"
+                        disabled={busy}
+                        onClick={() => void reject(proposal.id)}
+                      >
+                        Reddet
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <p className="hint">j/k ile gez · a onayla · r reddet</p>
+            </>
           )}
         </section>
 
@@ -732,7 +805,9 @@ export default function Home() {
               Ürünlerin <span className="count">({listings.length})</span>
             </h2>
           </div>
-          {listings.length === 0 ? (
+          {loading ? (
+            <Skeleton rows={3} />
+          ) : listings.length === 0 ? (
             <p className="muted">
               {apiKey ? "Henüz ürün yok." : "Başlamak için erişim anahtarını gir."}
             </p>
@@ -753,7 +828,9 @@ export default function Home() {
                     <tr key={listing.id}>
                       <td>
                         <div>{listing.title}</div>
-                        <div className="muted small mono">{listing.barcode}</div>
+                        <div className="muted small mono">
+                          {listing.barcode}
+                        </div>
                       </td>
                       <td className="money">
                         {listing.price.amount} {listing.price.currency}
@@ -796,7 +873,9 @@ export default function Home() {
               Siparişlerin <span className="count">({orders.length})</span>
             </h2>
           </div>
-          {orders.length === 0 ? (
+          {loading ? (
+            <Skeleton rows={2} />
+          ) : orders.length === 0 ? (
             <p className="muted">
               {apiKey ? "Henüz sipariş yok." : "Başlamak için erişim anahtarını gir."}
             </p>
