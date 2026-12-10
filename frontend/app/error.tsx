@@ -7,12 +7,12 @@ export default function Error({
   reset: () => void;
 }) {
   return (
-    <main>
+    <div className="error-page">
       <h1>Bir şeyler ters gitti</h1>
-      <p className="muted">
+      <p>
         Beklenmeyen bir hata oluştu. Aşağıdaki düğmeyle yeniden deneyebilirsin.
       </p>
       <button onClick={reset}>Yeniden dene</button>
-    </main>
+    </div>
   );
 }

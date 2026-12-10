@@ -99,6 +99,14 @@ function formatMicros(micros: number): string {
   return `${sign}${whole}.${fraction}`;
 }
 
+function StatusBadge({ status }: { status: string }) {
+  return (
+    <span className={`badge ${status}`}>
+      {STATUS_LABELS[status] ?? status}
+    </span>
+  );
+}
+
 export default function Home() {
   const [apiKey, setApiKey] = useState("");
   const [userId, setUserId] = useState(DEFAULT_USER_ID);
@@ -110,8 +118,8 @@ export default function Home() {
   const [deadLetters, setDeadLetters] = useState<DeadLetter[]>([]);
   const [aiUsage, setAiUsage] = useState<AiUsage | null>(null);
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
-  const [createdKey, setCreatedKey] = useState<string | null>(null);
   const [credentials, setCredentials] = useState<CredentialsInfo[]>([]);
+  const [createdKey, setCreatedKey] = useState<string | null>(null);
   const [sellerId, setSellerId] = useState("");
   const [marketplaceKey, setMarketplaceKey] = useState("");
   const [marketplaceSecret, setMarketplaceSecret] = useState("");
@@ -248,7 +256,7 @@ export default function Home() {
     }
   }
 
-  async function generateAi(listingId: string) {
+  async function generateAi(targetListingId: string) {
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -259,7 +267,7 @@ export default function Home() {
           "content-type": "application/json",
           authorization: `Bearer ${apiKey}`,
         },
-        body: JSON.stringify({ listing_id: listingId }),
+        body: JSON.stringify({ listing_id: targetListingId }),
       });
       setNotice(
         `AI önerisi oluşturuldu: ${proposal.price.amount} ${proposal.price.currency}`,
@@ -427,145 +435,189 @@ export default function Home() {
   }
 
   return (
-    <main>
-      <header>
-        <h1>SellerPilot</h1>
-        <p>Pazaryeri satıcıları için AI operasyon asistanı</p>
-      </header>
-
-      {aiUsage ? (
-        <p className="muted small">
-          AI bu ay: {formatMicros(aiUsage.spent_micros)} USD harcandı
-          {aiUsage.remaining_micros === null
-            ? " · kota tanımlı değil"
-            : ` · kalan ${formatMicros(aiUsage.remaining_micros)} USD`}
-        </p>
-      ) : null}
-
-      <section className="card">
-        <h2>Bu uygulama ne yapar?</h2>
-        <ol className="steps">
-          <li>
-            <strong>AI önerir</strong> – ör. bir ürünün fiyatını 129,90 TL&apos;ye
-            çekmeyi önerir.
-          </li>
-          <li>
-            <strong>Sen onaylarsın</strong> – onaylanmadan hiçbir değişiklik
-            pazaryerine gitmez.
-          </li>
-          <li>
-            <strong>Worker uygular</strong> – onaylı değişiklik kuyruktan alınıp
-            Trendyol&apos;a yazılır.
-          </li>
-        </ol>
-        <p className="hint">
-          Şu an çalışan dilim: fiyat önerisi → onay → kuyruk → Trendyol fiyat
-          güncellemesi. Sipariş listesi pazaryerinden çekilen verileri gösterir.
-        </p>
-      </section>
-
-      <section className="card">
-        <h2>Bağlantı</h2>
-        <div className="row">
-          <label>
-            API Anahtarı
-            <input
-              value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
-              placeholder="sp_..."
-            />
-          </label>
-          <label>
-            Kullanıcı ID (onaylayan)
-            <input
-              value={userId}
-              onChange={(event) => setUserId(event.target.value)}
-              placeholder="uuid"
-            />
-          </label>
+    <div className="shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-mark">SP</div>
+          <div>
+            <h1>SellerPilot</h1>
+            <p>Pazaryeri operasyon asistanı</p>
+          </div>
         </div>
-        <p className="hint">
-          Anahtar yoksa üret:{" "}
-          <code>cargo run -p sellerpilot-api --bin sellerpilot-keygen</code>{" "}
-          (TENANT_NAME ortam değişkeniyle)
-        </p>
-      </section>
 
-      <section className="card">
-        <h2>API anahtarları ({apiKeys.length})</h2>
-        {apiKeys.length === 0 ? (
-          <p className="muted">
-            {apiKey ? "Anahtar yok." : "Önce bir API anahtarı gir."}
+        <section className="panel">
+          <div className="panel-head">
+            <h2>Bağlantı</h2>
+            <span className={`status ${apiKey ? "on" : ""}`}>
+              <span className="dot" />
+              {apiKey ? "bağlı" : "bağlantı yok"}
+            </span>
+          </div>
+          <div className="stack">
+            <label>
+              API Anahtarı
+              <input
+                value={apiKey}
+                onChange={(event) => setApiKey(event.target.value)}
+                placeholder="sp_..."
+              />
+            </label>
+            <label>
+              Kullanıcı ID (onaylayan)
+              <input
+                value={userId}
+                onChange={(event) => setUserId(event.target.value)}
+                placeholder="uuid"
+              />
+            </label>
+          </div>
+          <p className="hint">
+            Anahtar yoksa:{" "}
+            <code>cargo run -p sellerpilot-api --bin sellerpilot-keygen</code>{" "}
+            (<code>TENANT_NAME</code> ile)
           </p>
-        ) : (
-          <ul>
-            {apiKeys.map((key) => (
-              <li key={key.id}>
-                <span>
-                  <strong>{key.label}</strong>{" "}
-                  <span className="badge">
-                    {key.revoked_at ? "İptal" : "Etkin"}
-                  </span>{" "}
-                  <span className="muted small">{shortId(key.id)}</span>
-                </span>
-                {key.revoked_at ? null : (
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <h2>AI kullanımı</h2>
+          </div>
+          {aiUsage ? (
+            <div className="usage">
+              <div>
+                <span className="muted small">Bu ay harcanan</span>
+                <strong className="money">
+                  {formatMicros(aiUsage.spent_micros)} USD
+                </strong>
+              </div>
+              <div>
+                <span className="muted small">Kalan</span>
+                <strong className="money">
+                  {aiUsage.remaining_micros === null
+                    ? "kota yok"
+                    : `${formatMicros(aiUsage.remaining_micros)} USD`}
+                </strong>
+              </div>
+            </div>
+          ) : (
+            <p className="muted">Anahtar girilince yüklenir.</p>
+          )}
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <h2>Yeni fiyat önerisi</h2>
+          </div>
+          <form onSubmit={(event) => void create(event)}>
+            <label>
+              İlan ID
+              <input
+                required
+                value={listingId}
+                onChange={(event) => setListingId(event.target.value)}
+                placeholder="uuid"
+              />
+            </label>
+            <label>
+              Yeni fiyat (TL)
+              <input
+                required
+                inputMode="decimal"
+                value={amount}
+                onChange={(event) =>
+                  setAmount(event.target.value.replace(",", "."))
+                }
+                placeholder="129.90"
+              />
+            </label>
+            <button type="submit" disabled={busy || !apiKey}>
+              Taslak oluştur
+            </button>
+          </form>
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <h2>
+              API anahtarları <span className="count">({apiKeys.length})</span>
+            </h2>
+          </div>
+          {apiKeys.length === 0 ? (
+            <p className="muted">
+              {apiKey ? "Anahtar yok." : "Önce bir API anahtarı gir."}
+            </p>
+          ) : (
+            <ul className="list">
+              {apiKeys.map((key) => (
+                <li key={key.id}>
+                  <span>
+                    <strong>{key.label}</strong>{" "}
+                    <span className={`badge ${key.revoked_at ? "rejected" : "approved"}`}>
+                      {key.revoked_at ? "İptal" : "Etkin"}
+                    </span>{" "}
+                    <span className="muted small">{shortId(key.id)}</span>
+                  </span>
+                  {key.revoked_at ? null : (
+                    <button
+                      className="ghost"
+                      disabled={busy}
+                      onClick={() => void revokeKey(key.id)}
+                    >
+                      İptal
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="hint">
+            <button
+              type="button"
+              className="link"
+              disabled={busy || !apiKey}
+              onClick={() => void createKey()}
+            >
+              Yeni anahtar üret
+            </button>{" "}
+            – düz metin anahtar yalnızca bir kez gösterilir.
+          </p>
+          {createdKey ? (
+            <p className="banner notice">
+              Yeni anahtar (bir daha gösterilmez): <code>{createdKey}</code>
+            </p>
+          ) : null}
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <h2>Pazaryeri bağlantısı</h2>
+          </div>
+          {credentials.length === 0 ? (
+            <p className="muted">Tanımlı kimlik bilgisi yok.</p>
+          ) : (
+            <ul className="list">
+              {credentials.map((credential) => (
+                <li key={credential.marketplace}>
+                  <span>
+                    <strong>{credential.marketplace}</strong>{" "}
+                    <span className="muted small">
+                      satıcı {credential.seller_id}
+                    </span>
+                  </span>
                   <button
                     className="ghost"
                     disabled={busy}
-                    onClick={() => void revokeKey(key.id)}
+                    onClick={() =>
+                      void deleteCredentials(credential.marketplace)
+                    }
                   >
-                    İptal et
+                    Kaldır
                   </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="hint">
-          <button
-            type="button"
-            className="link"
-            disabled={busy || !apiKey}
-            onClick={() => void createKey()}
-          >
-            Yeni anahtar üret
-          </button>{" "}
-          – düz metin anahtar yalnızca bir kez gösterilir.
-        </p>
-        {createdKey ? (
-          <p className="notice">
-            Yeni anahtar (bir daha gösterilmez): <code>{createdKey}</code>
-          </p>
-        ) : null}
-      </section>
-
-      <section className="card">
-        <h2>Pazaryeri bağlantısı</h2>
-        {credentials.length === 0 ? (
-          <p className="muted">Tanımlı kimlik bilgisi yok.</p>
-        ) : (
-          <ul>
-            {credentials.map((credential) => (
-              <li key={credential.marketplace}>
-                <span>
-                  <strong>{credential.marketplace}</strong>{" "}
-                  <span className="muted small">
-                    satıcı {credential.seller_id}
-                  </span>
-                </span>
-                <button
-                  className="ghost"
-                  disabled={busy}
-                  onClick={() => void deleteCredentials(credential.marketplace)}
-                >
-                  Kaldır
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <form onSubmit={(event) => void saveCredentials(event)}>
-          <div className="row">
+                </li>
+              ))}
+            </ul>
+          )}
+          <form onSubmit={(event) => void saveCredentials(event)}>
             <label>
               Satıcı ID (Trendyol)
               <input
@@ -592,259 +644,263 @@ export default function Home() {
                 onChange={(event) => setMarketplaceSecret(event.target.value)}
               />
             </label>
+            <button type="submit" disabled={busy || !apiKey}>
+              Kaydet
+            </button>
+          </form>
+          <p className="hint">Sırlar yalnızca yazılır; arayüzde asla geri gösterilmez.</p>
+        </section>
+      </aside>
+
+      <main className="content">
+        <header className="page-head">
+          <div>
+            <h1>Operasyon</h1>
+            <p>
+              AI önerir, sen onaylarsın, worker pazaryerine uygular. Onaysız
+              hiçbir değişiklik dışarı çıkmaz.
+            </p>
           </div>
-          <button type="submit" disabled={busy || !apiKey}>
-            Kaydet
-          </button>
-        </form>
-        <p className="hint">
-          Sırlar yalnızca yazılır; arayüzde asla geri gösterilmez.
-        </p>
-      </section>
+        </header>
 
-      {error ? <p className="error">{error}</p> : null}
-      {notice ? <p className="notice">{notice}</p> : null}
+        {error ? <p className="banner error">{error}</p> : null}
+        {notice ? <p className="banner notice">{notice}</p> : null}
 
-      <section className="card">
-        <div className="card-head">
-          <h2>Onay bekleyen öneriler ({proposals.length})</h2>
-          <button
-            className="ghost"
-            disabled={busy || !apiKey}
-            onClick={() => void generate()}
-          >
-            Öneri üret
-          </button>
-        </div>
-        {proposals.length === 0 ? (
-          <p className="muted">
-            {apiKey ? "Onay bekleyen öneri yok." : "Önce API anahtarını gir."}
-          </p>
-        ) : (
-          <ul>
-            {proposals.map((proposal) => (
-              <li key={proposal.id}>
-                <div>
-                  <strong>
-                    {proposal.price.amount} {proposal.price.currency}
-                  </strong>{" "}
-                  <span className="badge">
-                    {STATUS_LABELS[proposal.status] ?? proposal.status}
-                  </span>
-                  <div className="muted small">
-                    İlan {shortId(proposal.listing_id)} · Öneri{" "}
-                    {shortId(proposal.id)}
+        <section className="panel">
+          <div className="panel-head">
+            <h2>
+              Onay bekleyen öneriler{" "}
+              <span className="count">({proposals.length})</span>
+            </h2>
+            <button
+              className="ghost"
+              disabled={busy || !apiKey}
+              onClick={() => void generate()}
+            >
+              Öneri üret
+            </button>
+          </div>
+          {proposals.length === 0 ? (
+            <p className="muted">
+              {apiKey ? "Onay bekleyen öneri yok." : "Önce API anahtarını gir."}
+            </p>
+          ) : (
+            <ul className="list">
+              {proposals.map((proposal) => (
+                <li key={proposal.id}>
+                  <div>
+                    <strong className="money">
+                      {proposal.price.amount} {proposal.price.currency}
+                    </strong>{" "}
+                    <StatusBadge status={proposal.status} />
+                    <div className="muted small">
+                      İlan {shortId(proposal.listing_id)} · Öneri{" "}
+                      {shortId(proposal.id)}
+                    </div>
                   </div>
-                </div>
-                <div>
-                  <button
-                    disabled={busy}
-                    onClick={() => void approve(proposal.id)}
-                  >
-                    Onayla
-                  </button>{" "}
-                  <button
-                    className="ghost"
-                    disabled={busy}
-                    onClick={() => void reject(proposal.id)}
-                  >
-                    Reddet
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="card">
-        <h2>Karar verilmiş öneriler ({history.length})</h2>
-        {history.length === 0 ? (
-          <p className="muted">Henüz onaylanmış veya reddedilmiş öneri yok.</p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Fiyat</th>
-                <th>Durum</th>
-                <th>İlan</th>
-              </tr>
-            </thead>
-            <tbody>
-              {history.map((proposal) => (
-                <tr key={proposal.id}>
-                  <td>
-                    {proposal.price.amount} {proposal.price.currency}
-                  </td>
-                  <td>{STATUS_LABELS[proposal.status] ?? proposal.status}</td>
-                  <td>{shortId(proposal.listing_id)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
-
-      <section className="card">
-        <h2>Yeni fiyat önerisi</h2>
-        <form onSubmit={(event) => void create(event)}>
-          <div className="row">
-            <label>
-              İlan ID
-              <input
-                required
-                value={listingId}
-                onChange={(event) => setListingId(event.target.value)}
-                placeholder="uuid"
-              />
-            </label>
-            <label>
-              Yeni fiyat (TL)
-              <input
-                required
-                inputMode="decimal"
-                value={amount}
-                onChange={(event) =>
-                  setAmount(event.target.value.replace(",", "."))
-                }
-                placeholder="129.90"
-              />
-            </label>
-          </div>
-          <button type="submit" disabled={busy || !apiKey}>
-            Taslak öneri oluştur
-          </button>
-        </form>
-        <p className="hint">
-          Öneri &quot;onay bekliyor&quot; olarak doğar; yukarıdaki listeden
-          onaylanınca kuyruğa girer.
-        </p>
-      </section>
-
-      <section className="card">
-        <h2>İlanlar ({listings.length})</h2>
-        {listings.length === 0 ? (
-          <p className="muted">
-            {apiKey ? "İlan yok." : "Önce API anahtarını gir."}
-          </p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Barkod</th>
-                <th>Başlık</th>
-                <th>Fiyat</th>
-                <th>Maliyet</th>
-                <th>Stok</th>
-                <th>İşlem</th>
-              </tr>
-            </thead>
-            <tbody>
-              {listings.map((listing) => (
-                <tr key={listing.id}>
-                  <td>{listing.barcode}</td>
-                  <td>{listing.title}</td>
-                  <td>
-                    {listing.price.amount} {listing.price.currency}
-                  </td>
-                  <td>
-                    {listing.cost
-                      ? `${listing.cost.amount} ${listing.cost.currency}`
-                      : "–"}
-                  </td>
-                  <td>{listing.quantity}</td>
-                  <td>
+                  <div className="actions">
                     <button
-                      className="ghost"
                       disabled={busy}
-                      onClick={() => {
-                        setListingId(listing.id);
-                        setAmount(listing.price.amount);
-                      }}
+                      onClick={() => void approve(proposal.id)}
                     >
-                      Forma taşı
-                    </button>{" "}
-                    <button
-                      className="ghost"
-                      disabled={busy}
-                      onClick={() => void editCost(listing)}
-                    >
-                      Maliyet
-                    </button>{" "}
-                    <button
-                      className="ghost"
-                      disabled={busy}
-                      onClick={() => void generateAi(listing.id)}
-                    >
-                      AI önerisi
+                      Onayla
                     </button>
-                  </td>
-                </tr>
+                    <button
+                      className="ghost"
+                      disabled={busy}
+                      onClick={() => void reject(proposal.id)}
+                    >
+                      Reddet
+                    </button>
+                  </div>
+                </li>
               ))}
-            </tbody>
-          </table>
-        )}
-      </section>
+            </ul>
+          )}
+        </section>
 
-      <section className="card">
-        <h2>Son siparişler ({orders.length})</h2>
-        {orders.length === 0 ? (
-          <p className="muted">
-            {apiKey ? "Henüz sipariş yok." : "Önce API anahtarını gir."}
-          </p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Sipariş</th>
-                <th>Durum</th>
-                <th>Tutar</th>
-                <th>Satır</th>
-              </tr>
-            </thead>
-            <tbody>
-              {orders.map((order) => (
-                <tr key={order.id}>
-                  <td>{order.external_id}</td>
-                  <td>{order.status}</td>
-                  <td>
-                    {order.gross_total.amount} {order.gross_total.currency}
-                  </td>
-                  <td>{order.line_count}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
+        <section className="panel">
+          <div className="panel-head">
+            <h2>
+              İlanlar <span className="count">({listings.length})</span>
+            </h2>
+          </div>
+          {listings.length === 0 ? (
+            <p className="muted">
+              {apiKey ? "İlan yok." : "Önce API anahtarını gir."}
+            </p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Barkod</th>
+                    <th>Başlık</th>
+                    <th>Fiyat</th>
+                    <th>Maliyet</th>
+                    <th>Stok</th>
+                    <th>İşlem</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {listings.map((listing) => (
+                    <tr key={listing.id}>
+                      <td className="mono">{listing.barcode}</td>
+                      <td>{listing.title}</td>
+                      <td className="money">
+                        {listing.price.amount} {listing.price.currency}
+                      </td>
+                      <td className="money">
+                        {listing.cost
+                          ? `${listing.cost.amount} ${listing.cost.currency}`
+                          : "–"}
+                      </td>
+                      <td>{listing.quantity}</td>
+                      <td>
+                        <div className="actions">
+                          <button
+                            className="ghost"
+                            disabled={busy}
+                            onClick={() => {
+                              setListingId(listing.id);
+                              setAmount(listing.price.amount);
+                            }}
+                          >
+                            Forma taşı
+                          </button>
+                          <button
+                            className="ghost"
+                            disabled={busy}
+                            onClick={() => void editCost(listing)}
+                          >
+                            Maliyet
+                          </button>
+                          <button
+                            className="ghost"
+                            disabled={busy}
+                            onClick={() => void generateAi(listing.id)}
+                          >
+                            AI
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
 
-      <section className="card">
-        <h2>Ölü mektuplar ({deadLetters.length})</h2>
-        {deadLetters.length === 0 ? (
-          <p className="muted">
-            {apiKey ? "Yürütülemeyen eylem yok." : "Önce API anahtarını gir."}
-          </p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Öneri</th>
-                <th>Deneme</th>
-                <th>Son hata</th>
-              </tr>
-            </thead>
-            <tbody>
-              {deadLetters.map((letter) => (
-                <tr key={letter.id}>
-                  <td>{shortId(letter.proposal_id)}</td>
-                  <td>{letter.attempts}</td>
-                  <td>{letter.last_error}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
-    </main>
+        <section className="panel">
+          <div className="panel-head">
+            <h2>
+              Son siparişler <span className="count">({orders.length})</span>
+            </h2>
+          </div>
+          {orders.length === 0 ? (
+            <p className="muted">
+              {apiKey ? "Henüz sipariş yok." : "Önce API anahtarını gir."}
+            </p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Sipariş</th>
+                    <th>Durum</th>
+                    <th>Tutar</th>
+                    <th>Satır</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {orders.map((order) => (
+                    <tr key={order.id}>
+                      <td className="mono">{order.external_id}</td>
+                      <td>{order.status}</td>
+                      <td className="money">
+                        {order.gross_total.amount} {order.gross_total.currency}
+                      </td>
+                      <td>{order.line_count}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <h2>
+              Karar verilmiş öneriler{" "}
+              <span className="count">({history.length})</span>
+            </h2>
+          </div>
+          {history.length === 0 ? (
+            <p className="muted">Henüz onaylanmış veya reddedilmiş öneri yok.</p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Fiyat</th>
+                    <th>Durum</th>
+                    <th>İlan</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {history.map((proposal) => (
+                    <tr key={proposal.id}>
+                      <td className="money">
+                        {proposal.price.amount} {proposal.price.currency}
+                      </td>
+                      <td>
+                        <StatusBadge status={proposal.status} />
+                      </td>
+                      <td className="mono">{shortId(proposal.listing_id)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <h2>
+              Ölü mektuplar <span className="count">({deadLetters.length})</span>
+            </h2>
+          </div>
+          {deadLetters.length === 0 ? (
+            <p className="muted">
+              {apiKey ? "Yürütülemeyen eylem yok." : "Önce API anahtarını gir."}
+            </p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Öneri</th>
+                    <th>Deneme</th>
+                    <th>Son hata</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {deadLetters.map((letter) => (
+                    <tr key={letter.id}>
+                      <td className="mono">{shortId(letter.proposal_id)}</td>
+                      <td>{letter.attempts}</td>
+                      <td className="small">{letter.last_error}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </main>
+    </div>
   );
 }
