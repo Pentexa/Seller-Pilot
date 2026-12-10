@@ -1,8 +1,8 @@
 # SellerPilot - Geliştirme Rehberi
 
-**Durum:** Taslak v1 · **Son güncelleme:** 2026-12-07
+**Durum:** Taslak v1 · **Son güncelleme:** 2026-12-10
 
-> Bu rehber iskelet kurulmadan önce yazıldı; komutlar hedeflenen yapıyı tanımlar.
+> Komutlar mevcut çalışma alanına göredir.
 > Bağlayıcı kurallar için `AGENTS.md`, tasarım kararları için `docs/ARCHITECTURE.md`.
 
 ## 1. Ön Koşullar
@@ -58,10 +58,19 @@ cargo test --workspace
 
 ## 4. Konfigürasyon
 
-- Tüm ayarlar ortam değişkenleriyle, `SELLERPILOT_` önekiyle gelir.
+- Ayarlar ortam değişkenleriyle gelir; API'ye özgü olanlar `SELLERPILOT_` öneki taşır (`SELLERPILOT_BIND`, `SELLERPILOT_LLM_*`).
 - `.env.example` her anahtarın örneğini ve açıklamasını içerir; `.env` asla commit edilmez.
 - Sırlar (pazaryeri API anahtarları, DB şifresi) üretimde KMS/Vault'tan okunur.
 - Zamanlar içeride **UTC**, para birimi kanonik tek bir para birimi olarak tutulur.
+- API kimlik doğrulaması `Authorization: Bearer <api-key>` başlığıyla yapılır; anahtarın yalnızca SHA-256 özeti saklanır.
+- API anahtarı `sellerpilot-keygen` ile üretilir; anahtar yalnızca bir kez gösterilir:
+
+  ```powershell
+  TENANT_NAME=demo cargo run -p sellerpilot-api --bin sellerpilot-keygen
+  ```
+
+  PowerShell'de ortam değişkeni satır içi verilemez; önce `$env:TENANT_NAME = 'demo'` çalıştırın.
+- Worker süreci tek tenant modunda `TENANT_ID` ortam değişkenini kullanır.
 
 ## 5. Veritabanı ve Migrasyon
 
@@ -75,7 +84,8 @@ cargo sqlx prepare --workspace   # şema değişince .sqlx/ güncelle
 cargo sqlx prepare --workspace --check   # CI'da doğrulama
 ```
 
-- Canlı şemayla uyuşmayan sorgu **derleme aşamasında** reddedilir. `SQLX_OFFLINE=true` CI'da zorunludur.
+- Dağıtımda migrasyonlar `sellerpilot-migrate` init job'u ile uygulanır; migrasyonlar ikiliye gömülüdür.
+- Canlı şemayla uyuşmayan sorgu **derleme aşamasında** reddedilir. Docker imaj derlemesi `SQLX_OFFLINE=true` ile yapılır.
 
 ## 6. Kod Standartları
 
@@ -111,14 +121,19 @@ Her yeni pazaryeri davranışı için önce gerçek yanıttan fixture kaydedilir
 
 ## 8. CI Kapıları (birleşme için zorunlu)
 
-GitHub Actions üzerinde sırasıyla:
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) iki iş çalıştırır.
+
+**Backend** (Postgres 17 servisi; şema önce `psql` ile uygulanır):
 
 1. `cargo fmt --all -- --check`
 2. `cargo clippy --workspace --all-targets -- -D warnings`
-3. `cargo sqlx prepare --workspace --check` (`SQLX_OFFLINE=true` ile derleme)
+3. `cargo sqlx prepare --workspace --check`
 4. `cargo test --workspace`
-5. `cargo deny check` (lisans + güvenlik açığı taraması)
-6. Panel hazır olduğunda: `npm run lint`, `npm run build --prefix frontend`
+
+**Panel** (`frontend/`):
+
+1. `npm ci`
+2. `npm run build`
 
 Hepsi yeşil olmadan ana dala birleşme yok; branch protection bunu zorunlu kılar.
 
