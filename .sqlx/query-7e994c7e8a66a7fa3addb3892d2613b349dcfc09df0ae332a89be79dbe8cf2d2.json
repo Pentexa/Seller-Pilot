@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM marketplace_credentials WHERE tenant_id = $1 AND marketplace = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7e994c7e8a66a7fa3addb3892d2613b349dcfc09df0ae332a89be79dbe8cf2d2"
+}

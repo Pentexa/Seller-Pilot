@@ -5,6 +5,7 @@
 
 pub mod ai_usage;
 pub mod api_keys;
+pub mod credentials;
 pub mod dead_letters;
 pub mod listings;
 pub mod orders;
@@ -14,6 +15,7 @@ pub mod tenants;
 
 pub use ai_usage::{AiUsageRecord, AiUsageRepo};
 pub use api_keys::{ApiKeyInfo, ApiKeyRepo, CreatedApiKey};
+pub use credentials::{CredentialsRepo, MarketplaceCredentials};
 pub use dead_letters::{DeadLetterRecord, DeadLetterRepo};
 pub use listings::ListingRepo;
 pub use orders::OrderRepo;

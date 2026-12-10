@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO marketplace_credentials\n                (id, tenant_id, marketplace, seller_id, api_key, api_secret)\n            VALUES ($1, $2, $3, $4, $5, $6)\n            ON CONFLICT (tenant_id, marketplace) DO UPDATE SET\n                seller_id = EXCLUDED.seller_id,\n                api_key = EXCLUDED.api_key,\n                api_secret = EXCLUDED.api_secret,\n                updated_at = now()\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "572bf99644aee4749e5f5468b06c71e9d62846e8db9e204957285d716f1521c8"
+}
