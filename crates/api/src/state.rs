@@ -8,7 +8,7 @@ use sellerpilot_ai::{DynLlmClient, TokenPrice};
 use sellerpilot_domain::DomainError;
 use sellerpilot_rules::{Guardrail, MarginProtector};
 use sellerpilot_store::{
-    AiUsageRepo, ApiKeyRepo, DeadLetterRepo, ListingRepo, OrderRepo, ProposalRepo,
+    AiUsageRepo, ApiKeyRepo, CredentialsRepo, DeadLetterRepo, ListingRepo, OrderRepo, ProposalRepo,
 };
 use sqlx::PgPool;
 
@@ -47,6 +47,8 @@ pub struct AppState {
     pub api_keys: ApiKeyRepo,
     /// Ölü mektup deposu.
     pub dead_letters: DeadLetterRepo,
+    /// Pazaryeri kimlik bilgisi deposu.
+    pub credentials: CredentialsRepo,
     /// AI kullanım defteri.
     pub ai_usage: AiUsageRepo,
     /// Fiyat politikası (varsayılan; tenant bazlı yapılandırma sonra).
@@ -66,6 +68,7 @@ impl AppState {
             listings: ListingRepo::new(pool.clone()),
             api_keys: ApiKeyRepo::new(pool.clone()),
             dead_letters: DeadLetterRepo::new(pool.clone()),
+            credentials: CredentialsRepo::new(pool.clone()),
             ai_usage: AiUsageRepo::new(pool.clone()),
             // %5 minimum marj, üst fiyat sınırı yok, pencere başına %50 delta.
             guardrail: Guardrail::new(Decimal::new(5, 2), None, Decimal::new(50, 2))?,

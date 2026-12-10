@@ -50,6 +50,12 @@ type ApiKey = {
   revoked_at: string | null;
 };
 
+type CredentialsInfo = {
+  marketplace: string;
+  seller_id: number;
+  updated_at: string;
+};
+
 const DEMO_LISTING = "22222222-2222-4222-8222-222222222222";
 const DEFAULT_USER_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -105,6 +111,10 @@ export default function Home() {
   const [aiUsage, setAiUsage] = useState<AiUsage | null>(null);
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
   const [createdKey, setCreatedKey] = useState<string | null>(null);
+  const [credentials, setCredentials] = useState<CredentialsInfo[]>([]);
+  const [sellerId, setSellerId] = useState("");
+  const [marketplaceKey, setMarketplaceKey] = useState("");
+  const [marketplaceSecret, setMarketplaceSecret] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [listingId, setListingId] = useState(DEMO_LISTING);
@@ -135,6 +145,7 @@ export default function Home() {
       setDeadLetters([]);
       setAiUsage(null);
       setApiKeys([]);
+      setCredentials([]);
       setError(null);
       return;
     }
@@ -150,6 +161,7 @@ export default function Home() {
         deadLetterData,
         usageData,
         keyData,
+        credentialData,
       ] = await Promise.all([
         api<Proposal[]>("/api/proposals?status=draft", { headers }),
         api<Proposal[]>("/api/proposals?status=approved", { headers }),
@@ -159,6 +171,7 @@ export default function Home() {
         api<DeadLetter[]>("/api/dead-letters?limit=20", { headers }),
         api<AiUsage>("/api/ai/usage", { headers }),
         api<ApiKey[]>("/api/keys", { headers }),
+        api<CredentialsInfo[]>("/api/marketplace-credentials", { headers }),
       ]);
       setProposals(proposalData);
       setHistory([...approvedData, ...rejectedData]);
@@ -167,6 +180,7 @@ export default function Home() {
       setDeadLetters(deadLetterData);
       setAiUsage(usageData);
       setApiKeys(keyData);
+      setCredentials(credentialData);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
@@ -309,6 +323,54 @@ export default function Home() {
         }),
       });
       setNotice("Taslak öneri oluşturuldu – listeden onaylayabilirsin.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveCredentials(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await api("/api/marketplace-credentials/trendyol", {
+        method: "PUT",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          seller_id: Number(sellerId),
+          api_key: marketplaceKey,
+          api_secret: marketplaceSecret,
+        }),
+      });
+      setSellerId("");
+      setMarketplaceKey("");
+      setMarketplaceSecret("");
+      setNotice("Pazaryeri bağlantısı kaydedildi.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteCredentials(marketplace: string) {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await api<void>(`/api/marketplace-credentials/${marketplace}`, {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${apiKey}` },
+      });
+      setNotice("Pazaryeri bağlantısı kaldırıldı.");
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -475,6 +537,69 @@ export default function Home() {
             Yeni anahtar (bir daha gösterilmez): <code>{createdKey}</code>
           </p>
         ) : null}
+      </section>
+
+      <section className="card">
+        <h2>Pazaryeri bağlantısı</h2>
+        {credentials.length === 0 ? (
+          <p className="muted">Tanımlı kimlik bilgisi yok.</p>
+        ) : (
+          <ul>
+            {credentials.map((credential) => (
+              <li key={credential.marketplace}>
+                <span>
+                  <strong>{credential.marketplace}</strong>{" "}
+                  <span className="muted small">
+                    satıcı {credential.seller_id}
+                  </span>
+                </span>
+                <button
+                  className="ghost"
+                  disabled={busy}
+                  onClick={() => void deleteCredentials(credential.marketplace)}
+                >
+                  Kaldır
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form onSubmit={(event) => void saveCredentials(event)}>
+          <div className="row">
+            <label>
+              Satıcı ID (Trendyol)
+              <input
+                required
+                inputMode="numeric"
+                value={sellerId}
+                onChange={(event) => setSellerId(event.target.value)}
+              />
+            </label>
+            <label>
+              API Key
+              <input
+                required
+                value={marketplaceKey}
+                onChange={(event) => setMarketplaceKey(event.target.value)}
+              />
+            </label>
+            <label>
+              API Secret
+              <input
+                required
+                type="password"
+                value={marketplaceSecret}
+                onChange={(event) => setMarketplaceSecret(event.target.value)}
+              />
+            </label>
+          </div>
+          <button type="submit" disabled={busy || !apiKey}>
+            Kaydet
+          </button>
+        </form>
+        <p className="hint">
+          Sırlar yalnızca yazılır; arayüzde asla geri gösterilmez.
+        </p>
       </section>
 
       {error ? <p className="error">{error}</p> : null}

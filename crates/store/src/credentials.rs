@@ -7,6 +7,7 @@ use std::fmt;
 
 use sellerpilot_domain::{DomainError, Marketplace, TenantId};
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::map_sqlx_error;
@@ -65,6 +66,17 @@ impl fmt::Debug for MarketplaceCredentials {
             .field("api_secret", &"***")
             .finish()
     }
+}
+
+/// Kimlik bilgisi meta verisi: sırlar içermez, listeleme için kullanılır.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CredentialsInfo {
+    /// Pazaryeri.
+    pub marketplace: Marketplace,
+    /// Pazaryerindeki satıcı kimliği.
+    pub seller_id: i64,
+    /// Son güncelleme zamanı.
+    pub updated_at: OffsetDateTime,
 }
 
 /// Kimlik bilgisi deposu.
@@ -135,6 +147,34 @@ impl CredentialsRepo {
             )
         })
         .transpose()
+    }
+
+    /// Tenant'ın kimlik bilgisi meta verilerini listeler (sırlar dönmez).
+    pub async fn list_info(&self, tenant: &TenantId) -> Result<Vec<CredentialsInfo>, DomainError> {
+        let rows = sqlx::query!(
+            r#"
+            SELECT marketplace, seller_id, updated_at
+            FROM marketplace_credentials
+            WHERE tenant_id = $1
+            ORDER BY marketplace
+            "#,
+            tenant.as_uuid(),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_sqlx_error)?;
+
+        rows.into_iter()
+            .map(|row| {
+                let marketplace = Marketplace::from_code(&row.marketplace)
+                    .ok_or(DomainError::InvariantViolated("bilinmeyen pazaryeri kodu"))?;
+                Ok(CredentialsInfo {
+                    marketplace,
+                    seller_id: row.seller_id,
+                    updated_at: row.updated_at,
+                })
+            })
+            .collect()
     }
 
     /// Silerse `true`, kayıt yoksa `false` döner.

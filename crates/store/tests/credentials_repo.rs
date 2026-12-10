@@ -91,3 +91,17 @@ fn debug_masks_secrets_and_validation_rejects_garbage() {
         Err(DomainError::InvariantViolated(_))
     ));
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn lists_metadata_without_secrets(pool: PgPool) {
+    let repo = CredentialsRepo::new(pool);
+    let tenant = TenantId::generate();
+    repo.upsert(&credentials(tenant)).await.unwrap();
+
+    let infos = repo.list_info(&tenant).await.unwrap();
+
+    assert_eq!(infos.len(), 1);
+    let info = infos.first().expect("kayıt var");
+    assert_eq!(info.marketplace, Marketplace::Trendyol);
+    assert_eq!(info.seller_id, 123);
+}

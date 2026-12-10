@@ -1,6 +1,7 @@
 //! HTTP rotaları.
 
 pub mod ai;
+pub mod credentials;
 pub mod dead_letters;
 pub mod dto;
 pub mod extractors;
@@ -11,7 +12,7 @@ pub mod orders;
 pub mod proposals;
 
 use axum::Router;
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 
 use crate::AppState;
 
@@ -25,6 +26,14 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/listings/{id}", patch(listings::update_listing_cost))
         .route("/api/keys", get(keys::list_keys).post(keys::create_key))
         .route("/api/keys/{id}/revoke", post(keys::revoke_key))
+        .route(
+            "/api/marketplace-credentials",
+            get(credentials::list_credentials),
+        )
+        .route(
+            "/api/marketplace-credentials/{marketplace}",
+            put(credentials::upsert_credentials).delete(credentials::delete_credentials),
+        )
         .route("/api/ai/usage", get(ai::ai_usage))
         .route("/api/dead-letters", get(dead_letters::list_dead_letters))
         .route(
