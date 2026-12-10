@@ -139,6 +139,21 @@ h3 {
   margin-bottom: 0.85rem;
 }
 
+details.panel summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.85rem;
+  list-style-position: inside;
+}
+
+details.panel[open] summary {
+  margin-bottom: 0.85rem;
+}
+
+details.panel summary:hover {
+  color: var(--text);
+}
+
 .panel h2 {
   margin: 0;
   font-size: 0.78rem;

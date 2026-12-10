@@ -56,7 +56,6 @@ type CredentialsInfo = {
   updated_at: string;
 };
 
-const DEMO_LISTING = "22222222-2222-4222-8222-222222222222";
 const DEFAULT_USER_ID = "00000000-0000-4000-8000-000000000001";
 
 const STATUS_LABELS: Record<string, string> = {
@@ -78,10 +77,9 @@ async function api<T>(path: string, init: RequestInit): Promise<T> {
     } catch {
       // JSON değil: ham metni göster.
     }
-    throw new Error(`API ${response.status}: ${message}`);
+    throw new Error(`İstek başarısız (${response.status}): ${message}`);
   }
   if (response.status === 204) {
-    // Gövdesiz yanıt (ör. iptal ucu).
     return undefined as T;
   }
   return (await response.json()) as T;
@@ -89,6 +87,11 @@ async function api<T>(path: string, init: RequestInit): Promise<T> {
 
 function shortId(id: string): string {
   return id.length > 8 ? `${id.slice(0, 8)}…` : id;
+}
+
+function listingLabel(listings: Listing[], id: string): string {
+  const listing = listings.find((item) => item.id === id);
+  return listing ? `${listing.barcode} · ${listing.title}` : shortId(id);
 }
 
 function formatMicros(micros: number): string {
@@ -125,8 +128,8 @@ export default function Home() {
   const [marketplaceSecret, setMarketplaceSecret] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [listingId, setListingId] = useState(DEMO_LISTING);
-  const [amount, setAmount] = useState("129.90");
+  const [listingId, setListingId] = useState("");
+  const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
 
   // Saklanan anahtarı yükle; ancak yüklendikten sonra geri yaz (boş değer ezmesin).
@@ -209,7 +212,7 @@ export default function Home() {
         method: "POST",
         headers: { authorization: `Bearer ${apiKey}`, "x-user-id": userId },
       });
-      setNotice("Öneri onaylandı ve kuyruğa (outbox) yazıldı.");
+      setNotice("Öneri onaylandı – değişiklik uygulanmak üzere kuyruğa alındı.");
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -246,7 +249,7 @@ export default function Home() {
         { method: "POST", headers: { authorization: `Bearer ${apiKey}` } },
       );
       setNotice(
-        `${report.scanned} ilan tarandı, ${report.created} yeni öneri oluşturuldu.`,
+        `${report.scanned} ürün incelendi, ${report.created} yeni öneri hazırlandı.`,
       );
       await load();
     } catch (cause) {
@@ -270,7 +273,7 @@ export default function Home() {
         body: JSON.stringify({ listing_id: targetListingId }),
       });
       setNotice(
-        `AI önerisi oluşturuldu: ${proposal.price.amount} ${proposal.price.currency}`,
+        `Yapay zekâ önerisi hazır: ${proposal.price.amount} ${proposal.price.currency}`,
       );
       await load();
     } catch (cause) {
@@ -330,7 +333,55 @@ export default function Home() {
           currency: "TRY",
         }),
       });
-      setNotice("Taslak öneri oluşturuldu – listeden onaylayabilirsin.");
+      setNotice("Öneri oluşturuldu – aşağıdaki onay listesinde görünecek.");
+      setAmount("");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createKey() {
+    const label = window.prompt("Anahtar için etiket", "panel");
+    if (label === null) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await api<{ id: string; label: string; api_key: string }>(
+        "/api/keys",
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({ label }),
+        },
+      );
+      setCreatedKey(created.api_key);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokeKey(id: string) {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await api<void>(`/api/keys/${id}/revoke`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${apiKey}` },
+      });
+      setNotice("Anahtar iptal edildi.");
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -387,53 +438,6 @@ export default function Home() {
     }
   }
 
-  async function createKey() {
-    const label = window.prompt("Anahtar için etiket", "panel");
-    if (label === null) {
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const created = await api<{ id: string; label: string; api_key: string }>(
-        "/api/keys",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: `Bearer ${apiKey}`,
-          },
-          body: JSON.stringify({ label }),
-        },
-      );
-      setCreatedKey(created.api_key);
-      await load();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function revokeKey(id: string) {
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      await api<void>(`/api/keys/${id}/revoke`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${apiKey}` },
-      });
-      setNotice("Anahtar iptal edildi.");
-      await load();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -441,51 +445,33 @@ export default function Home() {
           <div className="brand-mark">SP</div>
           <div>
             <h1>SellerPilot</h1>
-            <p>Pazaryeri operasyon asistanı</p>
+            <p>Mağazan için akıllı asistan</p>
           </div>
         </div>
 
         <section className="panel">
           <div className="panel-head">
-            <h2>Bağlantı</h2>
+            <h2>Mağazan</h2>
             <span className={`status ${apiKey ? "on" : ""}`}>
               <span className="dot" />
               {apiKey ? "bağlı" : "bağlantı yok"}
             </span>
           </div>
-          <div className="stack">
-            <label>
-              API Anahtarı
-              <input
-                value={apiKey}
-                onChange={(event) => setApiKey(event.target.value)}
-                placeholder="sp_..."
-              />
-            </label>
-            <label>
-              Kullanıcı ID (onaylayan)
-              <input
-                value={userId}
-                onChange={(event) => setUserId(event.target.value)}
-                placeholder="uuid"
-              />
-            </label>
-          </div>
+          <label>
+            Erişim anahtarın
+            <input
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+              placeholder="sp_..."
+            />
+          </label>
           <p className="hint">
-            Anahtar yoksa:{" "}
-            <code>cargo run -p sellerpilot-api --bin keygen</code>{" "}
-            (<code>TENANT_NAME</code> ile)
+            Anahtarın yoksa mağaza yöneticinden isteyebilirsin.
           </p>
-        </section>
-
-        <section className="panel">
-          <div className="panel-head">
-            <h2>AI kullanımı</h2>
-          </div>
           {aiUsage ? (
             <div className="usage">
               <div>
-                <span className="muted small">Bu ay harcanan</span>
+                <span className="muted small">Bu ay yapay zekâ</span>
                 <strong className="money">
                   {formatMicros(aiUsage.spent_micros)} USD
                 </strong>
@@ -494,29 +480,33 @@ export default function Home() {
                 <span className="muted small">Kalan</span>
                 <strong className="money">
                   {aiUsage.remaining_micros === null
-                    ? "kota yok"
+                    ? "sınırsız"
                     : `${formatMicros(aiUsage.remaining_micros)} USD`}
                 </strong>
               </div>
             </div>
-          ) : (
-            <p className="muted">Anahtar girilince yüklenir.</p>
-          )}
+          ) : null}
         </section>
 
         <section className="panel">
           <div className="panel-head">
-            <h2>Yeni fiyat önerisi</h2>
+            <h2>Hızlı işlem</h2>
           </div>
           <form onSubmit={(event) => void create(event)}>
             <label>
-              İlan ID
-              <input
+              Ürün
+              <select
                 required
                 value={listingId}
                 onChange={(event) => setListingId(event.target.value)}
-                placeholder="uuid"
-              />
+              >
+                <option value="">Ürün seç…</option>
+                {listings.map((listing) => (
+                  <option key={listing.id} value={listing.id}>
+                    {listing.barcode} · {listing.title}
+                  </option>
+                ))}
+              </select>
             </label>
             <label>
               Yeni fiyat (TL)
@@ -530,21 +520,37 @@ export default function Home() {
                 placeholder="129.90"
               />
             </label>
-            <button type="submit" disabled={busy || !apiKey}>
-              Taslak oluştur
+            <button
+              type="submit"
+              disabled={busy || !apiKey || !listingId || !amount}
+            >
+              Öneri oluştur
             </button>
           </form>
         </section>
 
-        <section className="panel">
+        <details className="panel">
+          <summary>Geliştirici araçları</summary>
+
+          <div className="stack">
+            <label>
+              Kullanıcı ID (onaylayan)
+              <input
+                value={userId}
+                onChange={(event) => setUserId(event.target.value)}
+                placeholder="uuid"
+              />
+            </label>
+          </div>
+
           <div className="panel-head">
             <h2>
-              API anahtarları <span className="count">({apiKeys.length})</span>
+              Anahtarlar <span className="count">({apiKeys.length})</span>
             </h2>
           </div>
           {apiKeys.length === 0 ? (
-            <p className="muted">
-              {apiKey ? "Anahtar yok." : "Önce bir API anahtarı gir."}
+            <p className="muted small">
+              {apiKey ? "Anahtar yok." : "Önce bir erişim anahtarı gir."}
             </p>
           ) : (
             <ul className="list">
@@ -552,7 +558,9 @@ export default function Home() {
                 <li key={key.id}>
                   <span>
                     <strong>{key.label}</strong>{" "}
-                    <span className={`badge ${key.revoked_at ? "rejected" : "approved"}`}>
+                    <span
+                      className={`badge ${key.revoked_at ? "rejected" : "approved"}`}
+                    >
                       {key.revoked_at ? "İptal" : "Etkin"}
                     </span>{" "}
                     <span className="muted small">{shortId(key.id)}</span>
@@ -579,21 +587,19 @@ export default function Home() {
             >
               Yeni anahtar üret
             </button>{" "}
-            – düz metin anahtar yalnızca bir kez gösterilir.
+            – anahtar yalnızca bir kez gösterilir.
           </p>
           {createdKey ? (
             <p className="banner notice">
-              Yeni anahtar (bir daha gösterilmez): <code>{createdKey}</code>
+              Yeni anahtar: <code>{createdKey}</code>
             </p>
           ) : null}
-        </section>
 
-        <section className="panel">
           <div className="panel-head">
             <h2>Pazaryeri bağlantısı</h2>
           </div>
           {credentials.length === 0 ? (
-            <p className="muted">Tanımlı kimlik bilgisi yok.</p>
+            <p className="muted small">Tanımlı bağlantı yok.</p>
           ) : (
             <ul className="list">
               {credentials.map((credential) => (
@@ -648,19 +654,19 @@ export default function Home() {
               Kaydet
             </button>
           </form>
-          <p className="hint">Sırlar yalnızca yazılır; arayüzde asla geri gösterilmez.</p>
-        </section>
+          <p className="hint">
+            Gizli bilgiler yalnızca kaydedilir; bir daha gösterilmez.
+          </p>
+        </details>
       </aside>
 
       <main className="content">
         <header className="page-head">
-          <div>
-            <h1>Operasyon</h1>
-            <p>
-              AI önerir, sen onaylarsın, worker pazaryerine uygular. Onaysız
-              hiçbir değişiklik dışarı çıkmaz.
-            </p>
-          </div>
+          <h1>Mağaza operasyonu</h1>
+          <p>
+            Yapay zekâ fiyat önerir, sen onaylarsın, gerisini sistem uygular.
+            Onaylamadığın hiçbir değişiklik mağazana işlenmez.
+          </p>
         </header>
 
         {error ? <p className="banner error">{error}</p> : null}
@@ -669,7 +675,7 @@ export default function Home() {
         <section className="panel">
           <div className="panel-head">
             <h2>
-              Onay bekleyen öneriler{" "}
+              Onayını bekleyen öneriler{" "}
               <span className="count">({proposals.length})</span>
             </h2>
             <button
@@ -677,12 +683,14 @@ export default function Home() {
               disabled={busy || !apiKey}
               onClick={() => void generate()}
             >
-              Öneri üret
+              Yeni öneriler bul
             </button>
           </div>
           {proposals.length === 0 ? (
             <p className="muted">
-              {apiKey ? "Onay bekleyen öneri yok." : "Önce API anahtarını gir."}
+              {apiKey
+                ? "Şu an onay bekleyen öneri yok. Yeni öneriler için yukarıdaki düğmeyi kullan."
+                : "Başlamak için erişim anahtarını gir."}
             </p>
           ) : (
             <ul className="list">
@@ -694,8 +702,7 @@ export default function Home() {
                     </strong>{" "}
                     <StatusBadge status={proposal.status} />
                     <div className="muted small">
-                      İlan {shortId(proposal.listing_id)} · Öneri{" "}
-                      {shortId(proposal.id)}
+                      {listingLabel(listings, proposal.listing_id)}
                     </div>
                   </div>
                   <div className="actions">
@@ -722,20 +729,19 @@ export default function Home() {
         <section className="panel">
           <div className="panel-head">
             <h2>
-              İlanlar <span className="count">({listings.length})</span>
+              Ürünlerin <span className="count">({listings.length})</span>
             </h2>
           </div>
           {listings.length === 0 ? (
             <p className="muted">
-              {apiKey ? "İlan yok." : "Önce API anahtarını gir."}
+              {apiKey ? "Henüz ürün yok." : "Başlamak için erişim anahtarını gir."}
             </p>
           ) : (
             <div className="table-wrap">
               <table>
                 <thead>
                   <tr>
-                    <th>Barkod</th>
-                    <th>Başlık</th>
+                    <th>Ürün</th>
                     <th>Fiyat</th>
                     <th>Maliyet</th>
                     <th>Stok</th>
@@ -745,8 +751,10 @@ export default function Home() {
                 <tbody>
                   {listings.map((listing) => (
                     <tr key={listing.id}>
-                      <td className="mono">{listing.barcode}</td>
-                      <td>{listing.title}</td>
+                      <td>
+                        <div>{listing.title}</div>
+                        <div className="muted small mono">{listing.barcode}</div>
+                      </td>
                       <td className="money">
                         {listing.price.amount} {listing.price.currency}
                       </td>
@@ -761,16 +769,6 @@ export default function Home() {
                           <button
                             className="ghost"
                             disabled={busy}
-                            onClick={() => {
-                              setListingId(listing.id);
-                              setAmount(listing.price.amount);
-                            }}
-                          >
-                            Forma taşı
-                          </button>
-                          <button
-                            className="ghost"
-                            disabled={busy}
                             onClick={() => void editCost(listing)}
                           >
                             Maliyet
@@ -780,7 +778,7 @@ export default function Home() {
                             disabled={busy}
                             onClick={() => void generateAi(listing.id)}
                           >
-                            AI
+                            Yapay zekâ önerisi
                           </button>
                         </div>
                       </td>
@@ -795,12 +793,12 @@ export default function Home() {
         <section className="panel">
           <div className="panel-head">
             <h2>
-              Son siparişler <span className="count">({orders.length})</span>
+              Siparişlerin <span className="count">({orders.length})</span>
             </h2>
           </div>
           {orders.length === 0 ? (
             <p className="muted">
-              {apiKey ? "Henüz sipariş yok." : "Önce API anahtarını gir."}
+              {apiKey ? "Henüz sipariş yok." : "Başlamak için erişim anahtarını gir."}
             </p>
           ) : (
             <div className="table-wrap">
@@ -810,7 +808,7 @@ export default function Home() {
                     <th>Sipariş</th>
                     <th>Durum</th>
                     <th>Tutar</th>
-                    <th>Satır</th>
+                    <th>Ürün sayısı</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -846,7 +844,7 @@ export default function Home() {
                   <tr>
                     <th>Fiyat</th>
                     <th>Durum</th>
-                    <th>İlan</th>
+                    <th>Ürün</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -858,7 +856,7 @@ export default function Home() {
                       <td>
                         <StatusBadge status={proposal.status} />
                       </td>
-                      <td className="mono">{shortId(proposal.listing_id)}</td>
+                      <td>{listingLabel(listings, proposal.listing_id)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -867,16 +865,12 @@ export default function Home() {
           )}
         </section>
 
-        <section className="panel">
-          <div className="panel-head">
-            <h2>
-              Ölü mektuplar <span className="count">({deadLetters.length})</span>
-            </h2>
-          </div>
+        <details className="panel">
+          <summary>
+            Teknik kayıtlar – yürütülemeyen eylemler ({deadLetters.length})
+          </summary>
           {deadLetters.length === 0 ? (
-            <p className="muted">
-              {apiKey ? "Yürütülemeyen eylem yok." : "Önce API anahtarını gir."}
-            </p>
+            <p className="muted">Yürütülemeyen eylem yok.</p>
           ) : (
             <div className="table-wrap">
               <table>
@@ -899,7 +893,7 @@ export default function Home() {
               </table>
             </div>
           )}
-        </section>
+        </details>
       </main>
     </div>
   );
