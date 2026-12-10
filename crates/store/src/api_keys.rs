@@ -8,9 +8,23 @@
 use sellerpilot_domain::{DomainError, TenantId};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::map_sqlx_error;
+
+/// Listelenen anahtar: özet asla dışarı verilmez.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApiKeyInfo {
+    /// Kayıt kimliği.
+    pub id: Uuid,
+    /// Etiket.
+    pub label: String,
+    /// Oluşturulma zamanı.
+    pub created_at: OffsetDateTime,
+    /// İptal zamanı (etkinse `None`).
+    pub revoked_at: Option<OffsetDateTime>,
+}
 
 /// Yeni oluşturulan anahtar: düz metin yalnızca bu yanıtta görünür.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,8 +102,10 @@ impl ApiKeyRepo {
     }
 
     /// Anahtarı iptal eder (satır silinmez, denetim izi kalır).
-    pub async fn revoke(&self, tenant: &TenantId, id: Uuid) -> Result<(), DomainError> {
-        sqlx::query!(
+    ///
+    /// Anahtar bulunamadıysa (veya başka tenant'a aitse) `false` döner.
+    pub async fn revoke(&self, tenant: &TenantId, id: Uuid) -> Result<bool, DomainError> {
+        let result = sqlx::query!(
             "UPDATE api_keys SET revoked_at = now() WHERE id = $1 AND tenant_id = $2",
             id,
             tenant.as_uuid(),
@@ -97,7 +113,39 @@ impl ApiKeyRepo {
         .execute(&self.pool)
         .await
         .map_err(map_sqlx_error)?;
-        Ok(())
+        Ok(result.rows_affected() > 0)
+    }
+
+    /// Tenant'ın anahtarlarını listeler (yalnızca meta veri; özet dönmez).
+    pub async fn list(
+        &self,
+        tenant: &TenantId,
+        limit: i64,
+    ) -> Result<Vec<ApiKeyInfo>, DomainError> {
+        let rows = sqlx::query!(
+            r#"
+            SELECT id, label, created_at, revoked_at
+            FROM api_keys
+            WHERE tenant_id = $1
+            ORDER BY created_at DESC
+            LIMIT $2
+            "#,
+            tenant.as_uuid(),
+            limit,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_sqlx_error)?;
+
+        Ok(rows
+            .into_iter()
+            .map(|row| ApiKeyInfo {
+                id: row.id,
+                label: row.label,
+                created_at: row.created_at,
+                revoked_at: row.revoked_at,
+            })
+            .collect())
     }
 }
 

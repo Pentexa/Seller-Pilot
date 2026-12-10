@@ -76,3 +76,31 @@ async fn each_key_is_unique(pool: PgPool) {
         Some(tenant)
     );
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn lists_keys_without_hashes(pool: PgPool) {
+    let repo = ApiKeyRepo::new(pool);
+    let tenant_a = TenantId::generate();
+    let tenant_b = TenantId::generate();
+    let first = repo.create(&tenant_a, "birinci").await.unwrap();
+    let second = repo.create(&tenant_a, "ikinci").await.unwrap();
+    repo.create(&tenant_b, "başka").await.unwrap();
+
+    let listed = repo.list(&tenant_a, 10).await.unwrap();
+    assert_eq!(listed.len(), 2);
+    let ids: Vec<_> = listed.iter().map(|info| info.id).collect();
+    assert!(ids.contains(&first.id));
+    assert!(ids.contains(&second.id));
+
+    // İptal edilen anahtar listede iptal zamanıyla görünür:
+    assert!(repo.revoke(&tenant_a, first.id).await.unwrap());
+    let listed = repo.list(&tenant_a, 10).await.unwrap();
+    let revoked = listed
+        .iter()
+        .find(|info| info.id == first.id)
+        .expect("kayıt");
+    assert!(revoked.revoked_at.is_some());
+
+    // Başka tenant'ın anahtarı iptal edilemez:
+    assert!(!repo.revoke(&tenant_b, second.id).await.unwrap());
+}

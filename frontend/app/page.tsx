@@ -44,13 +44,11 @@ type AiUsage = {
   remaining_micros: number | null;
 };
 
-function formatMicros(micros: number): string {
-  const sign = micros < 0 ? "-" : "";
-  const abs = Math.abs(micros);
-  const whole = Math.trunc(abs / 1_000_000);
-  const fraction = (abs % 1_000_000).toString().padStart(6, "0").slice(0, 2);
-  return `${sign}${whole}.${fraction}`;
-}
+type ApiKey = {
+  id: string;
+  label: string;
+  revoked_at: string | null;
+};
 
 const DEMO_LISTING = "22222222-2222-4222-8222-222222222222";
 const DEFAULT_USER_ID = "00000000-0000-4000-8000-000000000001";
@@ -65,7 +63,20 @@ async function api<T>(path: string, init: RequestInit): Promise<T> {
   const response = await fetch(path, init);
   if (!response.ok) {
     const detail = await response.text();
-    throw new Error(`API ${response.status}: ${detail}`);
+    let message = detail;
+    try {
+      const parsed = JSON.parse(detail) as { error?: string };
+      if (parsed.error) {
+        message = parsed.error;
+      }
+    } catch {
+      // JSON değil: ham metni göster.
+    }
+    throw new Error(`API ${response.status}: ${message}`);
+  }
+  if (response.status === 204) {
+    // Gövdesiz yanıt (ör. iptal ucu).
+    return undefined as T;
   }
   return (await response.json()) as T;
 }
@@ -74,31 +85,46 @@ function shortId(id: string): string {
   return id.length > 8 ? `${id.slice(0, 8)}…` : id;
 }
 
+function formatMicros(micros: number): string {
+  const sign = micros < 0 ? "-" : "";
+  const cents = Math.round(Math.abs(micros) / 10_000);
+  const whole = Math.floor(cents / 100);
+  const fraction = (cents % 100).toString().padStart(2, "0");
+  return `${sign}${whole}.${fraction}`;
+}
+
 export default function Home() {
-  const [apiKey, setTenantId] = useState("");
+  const [apiKey, setApiKey] = useState("");
   const [userId, setUserId] = useState(DEFAULT_USER_ID);
+  const [storageReady, setStorageReady] = useState(false);
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [history, setHistory] = useState<Proposal[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [listings, setListings] = useState<Listing[]>([]);
   const [deadLetters, setDeadLetters] = useState<DeadLetter[]>([]);
   const [aiUsage, setAiUsage] = useState<AiUsage | null>(null);
+  const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
+  const [createdKey, setCreatedKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [listingId, setListingId] = useState(DEMO_LISTING);
   const [amount, setAmount] = useState("129.90");
   const [busy, setBusy] = useState(false);
 
+  // Saklanan anahtarı yükle; ancak yüklendikten sonra geri yaz (boş değer ezmesin).
   useEffect(() => {
     const stored = window.localStorage.getItem("sellerpilot.apiKey");
     if (stored) {
-      setTenantId(stored);
+      setApiKey(stored);
     }
+    setStorageReady(true);
   }, []);
 
   useEffect(() => {
-    window.localStorage.setItem("sellerpilot.apiKey", apiKey);
-  }, [apiKey]);
+    if (storageReady) {
+      window.localStorage.setItem("sellerpilot.apiKey", apiKey);
+    }
+  }, [apiKey, storageReady]);
 
   const load = useCallback(async () => {
     if (!apiKey) {
@@ -108,6 +134,8 @@ export default function Home() {
       setListings([]);
       setDeadLetters([]);
       setAiUsage(null);
+      setApiKeys([]);
+      setError(null);
       return;
     }
     try {
@@ -121,6 +149,7 @@ export default function Home() {
         listingData,
         deadLetterData,
         usageData,
+        keyData,
       ] = await Promise.all([
         api<Proposal[]>("/api/proposals?status=draft", { headers }),
         api<Proposal[]>("/api/proposals?status=approved", { headers }),
@@ -129,6 +158,7 @@ export default function Home() {
         api<Listing[]>("/api/listings?limit=50", { headers }),
         api<DeadLetter[]>("/api/dead-letters?limit=20", { headers }),
         api<AiUsage>("/api/ai/usage", { headers }),
+        api<ApiKey[]>("/api/keys", { headers }),
       ]);
       setProposals(proposalData);
       setHistory([...approvedData, ...rejectedData]);
@@ -136,17 +166,21 @@ export default function Home() {
       setListings(listingData);
       setDeadLetters(deadLetterData);
       setAiUsage(usageData);
+      setApiKeys(keyData);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
   }, [apiKey]);
 
+  // Yazarken her tuşta istek atma: 400 ms bekle.
   useEffect(() => {
-    void load();
+    const timer = window.setTimeout(() => void load(), 400);
+    return () => window.clearTimeout(timer);
   }, [load]);
 
   async function approve(id: string) {
     setBusy(true);
+    setError(null);
     setNotice(null);
     try {
       await api<Proposal>(`/api/proposals/${id}/approve`, {
@@ -164,14 +198,12 @@ export default function Home() {
 
   async function reject(id: string) {
     setBusy(true);
+    setError(null);
     setNotice(null);
     try {
       await api<Proposal>(`/api/proposals/${id}/reject`, {
         method: "POST",
-        headers: {
-          authorization: `Bearer ${apiKey}`,
-          "x-user-id": userId,
-        },
+        headers: { authorization: `Bearer ${apiKey}`, "x-user-id": userId },
       });
       setNotice("Öneri reddedildi.");
       await load();
@@ -184,6 +216,7 @@ export default function Home() {
 
   async function generate() {
     setBusy(true);
+    setError(null);
     setNotice(null);
     try {
       const report = await api<{ scanned: number; created: number }>(
@@ -203,6 +236,7 @@ export default function Home() {
 
   async function generateAi(listingId: string) {
     setBusy(true);
+    setError(null);
     setNotice(null);
     try {
       const proposal = await api<Proposal>("/api/proposals/generate-ai", {
@@ -233,6 +267,7 @@ export default function Home() {
       return;
     }
     setBusy(true);
+    setError(null);
     setNotice(null);
     try {
       await api<Listing>(`/api/listings/${listing.id}`, {
@@ -242,7 +277,7 @@ export default function Home() {
           authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify({
-          amount: input.trim() === "" ? null : input.trim(),
+          amount: input.trim() === "" ? null : input.trim().replace(",", "."),
           currency: listing.price.currency,
         }),
       });
@@ -258,6 +293,7 @@ export default function Home() {
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
+    setError(null);
     setNotice(null);
     try {
       await api<Proposal>("/api/proposals", {
@@ -273,6 +309,53 @@ export default function Home() {
         }),
       });
       setNotice("Taslak öneri oluşturuldu – listeden onaylayabilirsin.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createKey() {
+    const label = window.prompt("Anahtar için etiket", "panel");
+    if (label === null) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await api<{ id: string; label: string; api_key: string }>(
+        "/api/keys",
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({ label }),
+        },
+      );
+      setCreatedKey(created.api_key);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokeKey(id: string) {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await api<void>(`/api/keys/${id}/revoke`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${apiKey}` },
+      });
+      setNotice("Anahtar iptal edildi.");
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -326,7 +409,7 @@ export default function Home() {
             API Anahtarı
             <input
               value={apiKey}
-              onChange={(event) => setTenantId(event.target.value)}
+              onChange={(event) => setApiKey(event.target.value)}
               placeholder="sp_..."
             />
           </label>
@@ -342,8 +425,56 @@ export default function Home() {
         <p className="hint">
           Anahtar yoksa üret:{" "}
           <code>cargo run -p sellerpilot-api --bin sellerpilot-keygen</code>{" "}
-          (TENANT_ID ortam değişkeniyle)
+          (TENANT_NAME ortam değişkeniyle)
         </p>
+      </section>
+
+      <section className="card">
+        <h2>API anahtarları ({apiKeys.length})</h2>
+        {apiKeys.length === 0 ? (
+          <p className="muted">
+            {apiKey ? "Anahtar yok." : "Önce bir API anahtarı gir."}
+          </p>
+        ) : (
+          <ul>
+            {apiKeys.map((key) => (
+              <li key={key.id}>
+                <span>
+                  <strong>{key.label}</strong>{" "}
+                  <span className="badge">
+                    {key.revoked_at ? "İptal" : "Etkin"}
+                  </span>{" "}
+                  <span className="muted small">{shortId(key.id)}</span>
+                </span>
+                {key.revoked_at ? null : (
+                  <button
+                    className="ghost"
+                    disabled={busy}
+                    onClick={() => void revokeKey(key.id)}
+                  >
+                    İptal et
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="hint">
+          <button
+            type="button"
+            className="link"
+            disabled={busy || !apiKey}
+            onClick={() => void createKey()}
+          >
+            Yeni anahtar üret
+          </button>{" "}
+          – düz metin anahtar yalnızca bir kez gösterilir.
+        </p>
+        {createdKey ? (
+          <p className="notice">
+            Yeni anahtar (bir daha gösterilmez): <code>{createdKey}</code>
+          </p>
+        ) : null}
       </section>
 
       {error ? <p className="error">{error}</p> : null}
@@ -362,9 +493,7 @@ export default function Home() {
         </div>
         {proposals.length === 0 ? (
           <p className="muted">
-            {apiKey
-              ? "Onay bekleyen öneri yok."
-              : "Önce API anahtarını gir."}
+            {apiKey ? "Onay bekleyen öneri yok." : "Önce API anahtarını gir."}
           </p>
         ) : (
           <ul>
@@ -450,7 +579,9 @@ export default function Home() {
                 required
                 inputMode="decimal"
                 value={amount}
-                onChange={(event) => setAmount(event.target.value)}
+                onChange={(event) =>
+                  setAmount(event.target.value.replace(",", "."))
+                }
                 placeholder="129.90"
               />
             </label>
@@ -500,6 +631,7 @@ export default function Home() {
                   <td>
                     <button
                       className="ghost"
+                      disabled={busy}
                       onClick={() => {
                         setListingId(listing.id);
                         setAmount(listing.price.amount);
@@ -509,6 +641,7 @@ export default function Home() {
                     </button>{" "}
                     <button
                       className="ghost"
+                      disabled={busy}
                       onClick={() => void editCost(listing)}
                     >
                       Maliyet
@@ -531,7 +664,9 @@ export default function Home() {
       <section className="card">
         <h2>Son siparişler ({orders.length})</h2>
         {orders.length === 0 ? (
-          <p className="muted">Henüz sipariş yok.</p>
+          <p className="muted">
+            {apiKey ? "Henüz sipariş yok." : "Önce API anahtarını gir."}
+          </p>
         ) : (
           <table>
             <thead>
@@ -561,7 +696,9 @@ export default function Home() {
       <section className="card">
         <h2>Ölü mektuplar ({deadLetters.length})</h2>
         {deadLetters.length === 0 ? (
-          <p className="muted">Yürütülemeyen eylem yok.</p>
+          <p className="muted">
+            {apiKey ? "Yürütülemeyen eylem yok." : "Önce API anahtarını gir."}
+          </p>
         ) : (
           <table>
             <thead>

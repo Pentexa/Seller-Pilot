@@ -13,7 +13,7 @@ pub mod proposals;
 pub mod tenants;
 
 pub use ai_usage::{AiUsageRecord, AiUsageRepo};
-pub use api_keys::{ApiKeyRepo, CreatedApiKey};
+pub use api_keys::{ApiKeyInfo, ApiKeyRepo, CreatedApiKey};
 pub use dead_letters::{DeadLetterRecord, DeadLetterRepo};
 pub use listings::ListingRepo;
 pub use orders::OrderRepo;

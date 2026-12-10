@@ -5,6 +5,7 @@ pub mod dead_letters;
 pub mod dto;
 pub mod extractors;
 pub mod health;
+pub mod keys;
 pub mod listings;
 pub mod orders;
 pub mod proposals;
@@ -22,6 +23,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/orders", get(orders::list_orders))
         .route("/api/listings", get(listings::list_listings))
         .route("/api/listings/{id}", patch(listings::update_listing_cost))
+        .route("/api/keys", get(keys::list_keys).post(keys::create_key))
+        .route("/api/keys/{id}/revoke", post(keys::revoke_key))
         .route("/api/ai/usage", get(ai::ai_usage))
         .route("/api/dead-letters", get(dead_letters::list_dead_letters))
         .route(
