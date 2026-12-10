@@ -84,8 +84,8 @@ async fn generates_ai_proposal_and_records_cost(pool: PgPool) {
         client: Arc::new(MockLlm),
         model: "small".to_owned(),
         price: TokenPrice {
-            input_micros_per_token: 1,
-            output_micros_per_token: 4,
+            input_micros_per_token: Decimal::ONE,
+            output_micros_per_token: Decimal::from(4),
         },
     });
     let app = build_router(state);

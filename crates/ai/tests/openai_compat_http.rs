@@ -93,3 +93,21 @@ async fn malformed_response_is_permanent() {
 
     assert!(matches!(result, Err(DomainError::AiPermanent(_))));
 }
+
+#[tokio::test]
+async fn null_content_is_permanent_error() {
+    // Mercury 3 gibi reasoning modelleri çıktı sınırını düşünmeye harcayıp
+    // `content: null` döndürebilir; bu net bir hataya dönüşmeli.
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(
+            r#"{"choices":[{"message":{"content":null}}],"usage":{"prompt_tokens":10,"completion_tokens":10}}"#,
+        ))
+        .mount(&server)
+        .await;
+    let client = OpenAiCompatClient::new(config(server.uri())).unwrap();
+
+    let result = client.complete(&request()).await;
+
+    assert!(matches!(result, Err(DomainError::AiPermanent(_))));
+}

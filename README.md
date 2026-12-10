@@ -40,7 +40,7 @@ copy .env.example .env
 # 2) API
 $env:DATABASE_URL = 'postgres://sellerpilot:sellerpilot@localhost:5432/sellerpilot'
 sqlx migrate run
-$env:TENANT_NAME = 'demo'; cargo run -p sellerpilot-api --bin sellerpilot-keygen   # anahtar yalnızca bir kez gösterilir
+$env:TENANT_NAME = 'demo'; cargo run -p sellerpilot-api --bin keygen   # anahtar yalnızca bir kez gösterilir
 cargo run -p sellerpilot-api        # http://127.0.0.1:8080
 
 # 3) Panel (ayrı terminal)

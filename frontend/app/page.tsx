@@ -473,7 +473,7 @@ export default function Home() {
           </div>
           <p className="hint">
             Anahtar yoksa:{" "}
-            <code>cargo run -p sellerpilot-api --bin sellerpilot-keygen</code>{" "}
+            <code>cargo run -p sellerpilot-api --bin keygen</code>{" "}
             (<code>TENANT_NAME</code> ile)
           </p>
         </section>

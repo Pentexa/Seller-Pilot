@@ -126,8 +126,12 @@ impl LlmClient for OpenAiCompatClient {
         let text = parsed
             .choices
             .first()
-            .map(|choice| choice.message.content.clone())
-            .ok_or_else(|| DomainError::AiPermanent("LLM yanıtında seçenek yok".to_owned()))?;
+            .and_then(|choice| choice.message.content.clone())
+            .ok_or_else(|| {
+                DomainError::AiPermanent(
+                    "LLM içerik döndürmedi (reasoning çıktı sınırını tüketmiş olabilir)".to_owned(),
+                )
+            })?;
 
         Ok(LlmResponse {
             text,
@@ -152,7 +156,7 @@ struct ChoiceDto {
 
 #[derive(Debug, Deserialize)]
 struct MessageDto {
-    content: String,
+    content: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

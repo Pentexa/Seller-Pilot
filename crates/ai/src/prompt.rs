@@ -52,8 +52,7 @@ pub fn build_listing_optimization_prompt(
 ///
 /// Şema dışı, boş veya çok uzun yanıt reddedilir; serbest metin asla kabul edilmez.
 pub fn parse_title_suggestion(text: &str, max_chars: usize) -> Result<String, DomainError> {
-    let value: serde_json::Value = serde_json::from_str(text)
-        .map_err(|_| DomainError::AiPermanent("LLM yanıtı JSON değil".to_owned()))?;
+    let value = parse_json_object(text)?;
     let title = value
         .get("title")
         .and_then(|value| value.as_str())
@@ -105,8 +104,7 @@ pub fn build_price_optimization_prompt(
 ///
 /// Şema dışı, ayrıştırılamayan veya pozitif olmayan fiyat reddedilir.
 pub fn parse_price_suggestion(text: &str, currency: Currency) -> Result<Money, DomainError> {
-    let value: serde_json::Value = serde_json::from_str(text)
-        .map_err(|_| DomainError::AiPermanent("LLM yanıtı JSON değil".to_owned()))?;
+    let value = parse_json_object(text)?;
     let raw = value
         .get("price")
         .and_then(|value| value.as_str())
@@ -119,6 +117,30 @@ pub fn parse_price_suggestion(text: &str, currency: Currency) -> Result<Money, D
         ));
     }
     Money::new(amount, currency)
+}
+
+/// LLM metninden JSON nesnesini çıkarır.
+///
+/// Önce metnin tamamı düz JSON olarak denenir; değilse ilk `{` ile son `}`
+/// arasındaki parça ayrıştırılır (markdown ```json blokları ve çevre metin
+/// toleransı). Asla paniklemez.
+fn parse_json_object(text: &str) -> Result<serde_json::Value, DomainError> {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(text) {
+        return Ok(value);
+    }
+
+    let start = text
+        .find('{')
+        .ok_or_else(|| DomainError::AiPermanent("LLM yanıtı JSON değil".to_owned()))?;
+    let end = text
+        .rfind('}')
+        .ok_or_else(|| DomainError::AiPermanent("LLM yanıtı JSON değil".to_owned()))?;
+    let candidate = text
+        .get(start..=end)
+        .ok_or_else(|| DomainError::AiPermanent("LLM yanıtı JSON değil".to_owned()))?;
+
+    serde_json::from_str(candidate)
+        .map_err(|_| DomainError::AiPermanent("LLM yanıtı JSON değil".to_owned()))
 }
 
 #[cfg(test)]

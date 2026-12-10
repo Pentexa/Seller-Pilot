@@ -66,7 +66,7 @@ cargo test --workspace
 - API anahtarı `sellerpilot-keygen` ile üretilir; anahtar yalnızca bir kez gösterilir:
 
   ```powershell
-  TENANT_NAME=demo cargo run -p sellerpilot-api --bin sellerpilot-keygen
+  TENANT_NAME=demo cargo run -p sellerpilot-api --bin keygen
   ```
 
   PowerShell'de ortam değişkeni satır içi verilemez; önce `$env:TENANT_NAME = 'demo'` çalıştırın.

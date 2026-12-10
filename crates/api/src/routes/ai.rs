@@ -40,7 +40,7 @@ pub async fn generate_ai_proposal(
         .await?
         .ok_or(DomainError::NotFound("ilan"))?;
 
-    let prompt = build_price_optimization_prompt(&listing, &llm.model, 256);
+    let prompt = build_price_optimization_prompt(&listing, &llm.model, 1024);
 
     // Kota kapısı: kaba tahmin (yaklaşık girdi tokenı + maksimum çıktı).
     let month_start = month_start()?;
