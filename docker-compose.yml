@@ -9,7 +9,7 @@ services:
       POSTGRES_PASSWORD: sellerpilot
       POSTGRES_DB: sellerpilot
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U sellerpilot -d sellerpilot"]
       interval: 5s
